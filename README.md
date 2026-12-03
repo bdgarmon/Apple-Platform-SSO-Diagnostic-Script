@@ -1,6 +1,6 @@
 # pssodiag: a Platform SSO diagnostic tool for macOS
 
-`pssodiagv331.zsh` is a single-file zsh script that answers one question on a Mac:
+`pssodiagv334.zsh` is a single-file zsh script that answers one question on a Mac:
 
 > **Did Apple Platform SSO (PSSO) registration succeed, and is it working the way it was designed to?**
 
@@ -10,7 +10,7 @@ It was built for troubleshooting PSSO with **Microsoft Entra ID (the Intune Comp
 
 A companion troubleshooting guide, built around this script, is on the [After Six Computers blog](https://aftersixcomputers.com/how-to-troubleshoot-apple-platform-sso/).
 
-The current version is **3.3.1**. The version is in the script's file name and on the second line of the script.
+The current version is **3.3.4**. The version is in the script's file name and on the second line of the script.
 
 ---
 
@@ -70,7 +70,7 @@ The checks are automated greps and probes. They are a starting point, **not a ve
 
 ### Granting Full Disk Access
 
-1. Open **System Settings > Privacy & Security > Full Disk Access**. (`sudo ./pssodiagv331.zsh --open-fda-settings` opens the pane for you.)
+1. Open **System Settings > Privacy & Security > Full Disk Access**. (`sudo ./pssodiagv334.zsh --open-fda-settings` opens the pane for you.)
 2. Turn on the terminal app you use (Terminal, iTerm and so on), adding it with **+** if needed.
 3. Quit the terminal app completely (Command-Q) and reopen it. macOS applies the permission only to terminals started afterwards.
 
@@ -80,19 +80,19 @@ The checks are automated greps and probes. They are a starting point, **not a ve
 
 ```bash
 # 1. Make the script executable
-chmod +x ./pssodiagv331.zsh
+chmod +x ./pssodiagv334.zsh
 
 # 2. Optional: syntax check
-zsh -n ./pssodiagv331.zsh && echo OK
+zsh -n ./pssodiagv334.zsh && echo OK
 
 # 3. Optional: show the plan without collecting anything
-sudo ./pssodiagv331.zsh --dry-run
+sudo ./pssodiagv334.zsh --dry-run
 
 # 4. Run it (it asks "Proceed? [y/N]" unless you pass --yes)
-sudo ./pssodiagv331.zsh
+sudo ./pssodiagv334.zsh
 ```
 
-A file downloaded through a browser, including GitHub's download button, arrives **without the executable bit**, which is why step 1 is there. To skip it, run the script through the interpreter instead: `sudo zsh ./pssodiagv331.zsh`. It takes the same options, because the script finds its own path and does not need the bit. A zip keeps the bit inside the archive, so a script unzipped from `pssodiagv331.zip` is already executable. A `git clone` keeps it too, if the file was committed as executable (`git update-index --chmod=+x pssodiagv331.zsh` before the commit).
+A file downloaded through a browser, including GitHub's download button, arrives **without the executable bit**, which is why step 1 is there. To skip it, run the script through the interpreter instead: `sudo zsh ./pssodiagv334.zsh`. It takes the same options, because the script finds its own path and does not need the bit. A zip keeps the bit inside the archive, so a script unzipped from `pssodiagv334.zip` is already executable. A `git clone` keeps it too, if the file was committed as executable (`git update-index --chmod=+x pssodiagv334.zsh` before the commit).
 
 When it finishes it prints the path of the zip, which is written to **the folder the script is in** unless you pass `--output-dir`. The `RESULT:` line, any informational notes and any collection problems are printed underneath.
 
@@ -100,27 +100,27 @@ When it finishes it prints the path of the zip, which is written to **the folder
 
 ```bash
 # Fast run right after a failed registration attempt
-sudo ./pssodiagv331.zsh --tests-only
+sudo ./pssodiagv334.zsh --tests-only
 
 # Run ONLY the Redirect URL network tests (no collection, no zip), for example after a firewall change
-sudo ./pssodiagv331.zsh --test-url
+sudo ./pssodiagv334.zsh --test-url
 
 # ...and also test some URLs of your own
-sudo ./pssodiagv331.zsh --test-url https://login.microsoftonline.com/ https://example-tenant.example.com/
+sudo ./pssodiagv334.zsh --test-url https://login.microsoftonline.com/ https://example-tenant.example.com/
 
 # Also check, with a Safari test, whether specific sites are handed to the SSO extension
-sudo ./pssodiagv331.zsh --tests-only \
+sudo ./pssodiagv334.zsh --tests-only \
   --handoff-url https://login.microsoftonline.com/ \
   --handoff-url https://example-tenant.example.com/
 
 # Kerberos web test against an internal site (runs curl as the logged-in user)
-sudo ./pssodiagv331.zsh --kerberos-url https://intranet.example.com/
+sudo ./pssodiagv334.zsh --kerberos-url https://intranet.example.com/
 
 # Write the zip somewhere else
-sudo ./pssodiagv331.zsh --output-dir /Users/Shared/diag
+sudo ./pssodiagv334.zsh --output-dir /Users/Shared/diag
 
 # Unattended, with a longer log window
-sudo ./pssodiagv331.zsh --yes --log-window 3d
+sudo ./pssodiagv334.zsh --yes --log-window 3d
 ```
 
 ---
@@ -130,14 +130,14 @@ sudo ./pssodiagv331.zsh --yes --log-window 3d
 macOS keeps debug messages for the Platform SSO log subsystem only briefly unless it is asked to persist them. If you can reproduce the problem:
 
 1. **Turn on persistent debug logging.**
-   `sudo ./pssodiagv331.zsh --debug-logging on`
+   `sudo ./pssodiagv334.zsh --debug-logging on`
    It prints the exact `log config` command, asks first, changes the setting for the `com.apple.AppSSO` subsystem only, and exits without collecting anything. (For the Microsoft extension, Microsoft also suggests Company Portal > Settings > *Turn on advanced logging*.)
 2. **Reproduce the problem.**
 3. **Run the script right afterwards.**
-   `sudo ./pssodiagv331.zsh --tests-only`
+   `sudo ./pssodiagv334.zsh --tests-only`
    This skips `sysdiagnose` and the `hubcli` archive and uses a three hour log window, so the evidence reflects the attempt you just made.
 4. **Turn logging back to the default.**
-   `sudo ./pssodiagv331.zsh --debug-logging off`
+   `sudo ./pssodiagv334.zsh --debug-logging off`
 
 The script also reports, in every run, whether AppSSO debug logging is currently persisted (`appsso-debug-logging`), and the DIAGNOSIS section suggests the steps above when a failure would have benefited from it.
 
@@ -173,7 +173,7 @@ After those, the script tests every **additional** Redirect URL the payload list
 - A required URL that fails, or a required URL missing from the payload, is a **FAIL**. A failing optional or additional URL is a **WARN**. An additional entry that does not resolve and does not look like a typo is **INFO**, because an entry can be a URL prefix that macOS matches and nothing is served there.
 - The tests use the macOS system HTTPS proxy when one is set. With a proxy auto-config (PAC) file they connect directly, and the output says so, because a failure can then mean the Mac needs the PAC's proxy.
 
-**Running them on their own.** `sudo ./pssodiagv331.zsh --test-url` runs only these tests and exits: no collection, no zip, no prompt, and no Full Disk Access needed (it does need `sudo`, to read the installed profiles). Put URLs after it to test those too (at most 10). The exit status is `0` when everything is fine and `1` when a required URL is unreachable or missing, or a URL you listed fails. Use it to re-test after a firewall or profile change.
+**Running them on their own.** `sudo ./pssodiagv334.zsh --test-url` runs only these tests and exits: no collection, no zip, no prompt, and no Full Disk Access needed (it does need `sudo`, to read the installed profiles). Put URLs after it to test those too (at most 10). The exit status is `0` when everything is fine and `1` when a required URL is unreachable or missing, or a URL you listed fails. Use it to re-test after a firewall or profile change.
 
 **In a full run** they come first. If a required URL fails, the script asks `Continue with the full collection? [Y/n]` so you can stop and fix the network first; `--yes` continues without asking. The results are in the bundle as the `redirect-url:*` and `redirect-url-payload:*` checks, the full transcript is `06-validation/redirect-url-tests.txt`, and the DIAGNOSIS explains any failure.
 
@@ -200,7 +200,7 @@ The `Times:` lines at the top of the findings give the zone now, whether the Mac
 |---|---|
 | `-y`, `--yes` | Skip the confirmation prompt. |
 | `-n`, `--dry-run` | Print the plan and exit; collect nothing. |
-| `--log-window <N>` | Unified-log lookback, for example `90m`, `6h`, `1d` (default `1d`). A number followed by `s`, `m`, `h` or `d`. When the ADE enrollment is older than the window, the slices that build the MDM timeline and the registration timeline are widened automatically to reach it, up to 14 days, unless you give `--log-window` yourself (the widening is noted in the findings). |
+| `--log-window <N>` | Unified-log lookback, for example `90m`, `6h`, `1d` (default `1d`). A number followed by `s`, `m`, `h` or `d`. When the ADE enrollment is older than the window, the slices that build the MDM timeline and the registration timeline are widened automatically to reach it, up to 14 days, unless you give `--log-window` yourself (the widening is noted in the findings). An enrollment older than 14 days is not reached; the slices then keep the normal window and the findings say so. On a Mac with no Platform SSO configuration, the PSSO-only slices (all PSSO lines, PODiagnostics, Hub health) cover the last hour instead, unless you give `--log-window`. |
 | `--hub-duration <N>` | `hubcli` log duration, for example `1h`, `1d` (default `1d`). |
 | `--skip-sysdiagnose` | Skip the (slow) sysdiagnose step. |
 | `--tests-only` | Fast mode: no sysdiagnose, no `hubcli` archive, and a 3 hour log window unless `--log-window` is given. Use it right after a failed attempt. |
@@ -353,6 +353,7 @@ Every check has a stable name (shown in `code` below), and the raw evidence is i
 - `ade-profile` (INFO): the ADE profile ID this Mac received, the UEM server it enrolled through, and the settings that matter to Setup Assistant (`AwaitDeviceConfigured`, `AutoAdvanceSetup`, supervised, mandatory, how many panes are skipped, whether the Touch ID pane is hidden). The Mac cannot show UEM's own Platform SSO setting for that ADE profile, so use the ID to find the profile in your console and confirm it.
 - `uem-condition-1-reconcile`, `uem-condition-2-hub-channel`, `uem-condition-3-dsm-retry`, `uem-condition-4-on-demand`, `uem-onboarding-intervals`, `uem-conditions` (all INFO): four server-side conditions that Omnissa is fixing in **UEM console 2701** can break Platform SSO during Setup Assistant, and a Mac log can show their symptoms and rule them out, but it cannot show UEM's own state, so each verdict is "consistent with", never proof. The same text is written as a `[Known UEM conditions ...]` block in the findings file, after the MDM timeline. The verdicts are `SIGNATURE PRESENT`, `SIGNATURE ABSENT`, `PATTERN SEEN` (an uncalibrated lead), `CANNOT TELL` (the evidence is not in the log window), `NOT APPLICABLE` and `DATA UNAVAILABLE`. (1) **Stale reconciliation status after ADE re-enrollment**: UEM keeps the previous enrollment's reconciliation status, so Platform SSO can find no assigned profiles, treat configuration as complete and queue `DeviceConfigured` before the PSSO profile is delivered. The check reports when `DeviceConfigured` was sent, when the SSO profile arrived, and when the first profile not delivered before the release arrived compared with when Hub registered with UEM. It always names the competing explanation, an ADE profile that is not set up for PSSO, which looks identical on the Mac; whether the serial was enrolled before is Data unavailable. (2) **PSSO commands delivered to Intelligent Hub instead of Apple's MDM client**: Hub's own log records every command it receives on its agent channel (requestor `com.airwatch.mac.agent`), and the check reports how many profile commands Hub received and whether each initialised the Hub-settings payload, and whether the SSO profile reached Apple's MDM client. A profile command without the Hub-settings payload is a lead, not proof, because Hub also receives other profile types. This pattern has not been checked against a confirmed case. (3) **PSSO retry creates a DSM override instead of an MDM command**: reports whether Hub logged its DSM and profile-at-scale modules as enabled (the Mac-side view of the two settings; the mapping is assumed), and whether the SSO profile stalled or never arrived while they were. A stall of that kind also happens when the ADE profile's PSSO App Bundle ID is the extension identifier instead of the app's bundle ID. The override itself is Data unavailable. (4) **On Demand profiles add delay**: Data unavailable, because the Mac's profile data holds no assignment type; the check reports how late the SSO profile arrived. `uem-onboarding-intervals` prints the spacing of `InstalledApplicationList` queries and of a re-sent installer package, so the two onboarding intervals that 2701 sets (2 and 5 minutes) can be compared before and after. `uem-conditions` says "not evaluated" when no ADE enrollment made in Setup Assistant is in the log window.
 - `mdm-notnow`: how many commands the Mac answered `NotNow` (told the server to retry later) while in Setup Assistant.
+- `mdm-notnow-delivery`: delivery commands (profile and app installs, account configuration) the Mac answered `NotNow` outside Setup Assistant. Apple documents `NotNow` as the device being unable to act on the command at that moment, so the server may send it again; whether it delayed a Platform SSO profile is not shown by the Mac alone.
 - `timezone-change` (INFO, recorded only when it happens): the device clock offset changed during the log window, with the UTC instant and the clock times either side. See [Reading times in the logs](#reading-times-in-the-logs).
 
 **Associated domains**
@@ -538,7 +539,7 @@ The AASA, identity provider and sign-in probes use `curl` and do not use the sys
 
 The script's version is in two places that change together on every release:
 
-- the **file name**: `pssodiagv` followed by the version without dots, for example version `3.1.0` is `pssodiagv331.zsh`
+- the **file name**: `pssodiagv` followed by the version without dots, for example version `3.3.1` is `pssodiagv331.zsh`
 - the **header comment** on line 2, for example `# pssodiagv331.zsh v3.3.1`
 
 The bundle's `README.txt` and `collector.log` also record the script version that produced them, which makes it easy to confirm which file someone actually ran.
