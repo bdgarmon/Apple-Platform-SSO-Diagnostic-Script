@@ -1,10 +1,10 @@
 # pssodiag: a Platform SSO diagnostic tool for macOS
 
-`pssodiagv334.zsh` is a single-file zsh script that answers one question on a Mac:
+`pssodiagv334.zsh` is a vendor agnostic single-file zsh script that answers one question on a Apple macOS:
 
 > **Did Apple Platform SSO (PSSO) registration succeed, and is it working the way it was designed to?**
 
-It gathers the evidence an engineer or Apple, Microsoft, Okta or Omnissa support would ask for, runs automated checks against that evidence and against the live network path, and packages everything into **one zip file**. The zip starts with a plain-English `RESULT:` line, and the result is also in the zip's file name, so you can tell a good capture from a bad one without opening it.
+It gathers the evidence tech support teams would ask you to provide, runs automated checks against that evidence and against the live network path, and packages everything into **one zip file**. The zip starts with a plain-English `RESULT:` line, and the result is also in the zip's file name, so you can tell a good capture from a bad one without opening it.
 
 It was built for troubleshooting PSSO with **Microsoft Entra ID (the Intune Company Portal SSO extension)**, **Omnissa Workspace ONE Hub (the Hub SSO extension, for example with Omnissa Access)** and **Okta Verify**, plus **Kerberos** through Platform SSO or the Kerberos extension. The registration timeline, state, associated-domain, TLS and network checks work with any Redirect-type extension. A few checks are specific to one vendor, and those are marked.
 
