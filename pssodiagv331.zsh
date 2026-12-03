@@ -1,5 +1,5 @@
 #!/bin/zsh
-# pssodiagv331.zsh v3.3.1
+# pssodiagv334.zsh v3.3.4
 # Options:
 #   -y, --yes               skip the confirmation prompt
 #   -n, --dry-run           print the plan and exit; collect nothing
@@ -18,7 +18,7 @@
 #       --open-fda-settings open System Settings > Full Disk Access, print the steps, exit
 #   -h, --help
 
-SCRIPT_VERSION="3.3.1"
+SCRIPT_VERSION="3.3.4"
 SCRIPT_PATH=${0:A}
 SCRIPT_DIR=${SCRIPT_PATH:h}
 export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -58,12 +58,12 @@ while (( $# )); do
     --light-only)        LIGHT_ONLY=1 ;;
     --tests-only)        TESTS_ONLY=1; SKIP_SYSDIAG=1 ;;
     --no-browser-test)   NO_BROWSER=1 ;;
-    --output-dir)        [[ -n "${2:-}" ]] || { print -u2 "--output-dir needs a folder path"; exit 2; }; OUT_DIR_ARG="$2"; shift ;;
+    --output-dir)        [[ -n "${2:-}" ]] || { print -u2 -- "--output-dir needs a folder path"; exit 2; }; OUT_DIR_ARG="$2"; shift ;;
     --test-url)          URL_TESTS_ONLY=1
                          while [[ "${2:-}" == http://* || "${2:-}" == https://* ]]; do EXTRA_URLS+=("$2"); shift; done ;;
-    --handoff-url)          [[ -n "${2:-}" ]] || { print -u2 "--handoff-url needs an http(s) URL"; exit 2; }; HANDOFF_URLS+=("$2"); shift ;;
-    --kerberos-url)      [[ -n "${2:-}" ]] || { print -u2 "--kerberos-url needs an http(s) URL"; exit 2; }; KERBEROS_URLS+=("$2"); shift ;;
-    --debug-logging)     [[ "${2:-}" == on || "${2:-}" == off ]] || { print -u2 "--debug-logging needs on or off"; exit 2; }; DEBUG_LOGGING_ARG="$2"; shift ;;
+    --handoff-url)          [[ -n "${2:-}" ]] || { print -u2 -- "--handoff-url needs an http(s) URL"; exit 2; }; HANDOFF_URLS+=("$2"); shift ;;
+    --kerberos-url)      [[ -n "${2:-}" ]] || { print -u2 -- "--kerberos-url needs an http(s) URL"; exit 2; }; KERBEROS_URLS+=("$2"); shift ;;
+    --debug-logging)     [[ "${2:-}" == on || "${2:-}" == off ]] || { print -u2 -- "--debug-logging needs on or off"; exit 2; }; DEBUG_LOGGING_ARG="$2"; shift ;;
     --open-fda-settings) OPEN_FDA=1 ;;
     -h|--help)           usage; exit 0 ;;
     *) print -u2 "Unknown option: $1"; usage; exit 2 ;;
@@ -80,26 +80,26 @@ if (( TESTS_ONLY )); then
 fi
 
 # --handoff-url: at most 10, each an http(s) URL without spaces
-if (( ${#HANDOFF_URLS[@]} > 10 )); then print -u2 "--handoff-url: at most 10 URLs"; exit 2; fi
+if (( ${#HANDOFF_URLS[@]} > 10 )); then print -u2 -- "--handoff-url: at most 10 URLs"; exit 2; fi
 HANDOFF_URL_PLAN=""
 for u in "${HANDOFF_URLS[@]}"; do
-  [[ "$u" =~ ^https?://[^[:space:]]+$ ]] || { print -u2 "--handoff-url needs an http:// or https:// URL without spaces: $u"; exit 2; }
+  [[ "$u" =~ ^https?://[^[:space:]]+$ ]] || { print -u2 -- "--handoff-url needs an http:// or https:// URL without spaces: $u"; exit 2; }
   HANDOFF_URL_PLAN+="$u "
 done
 [[ -n "$HANDOFF_URL_PLAN" ]] && HANDOFF_URL_PLAN="     + ${#HANDOFF_URLS[@]} URL(s) you asked to test (--handoff-url): ${HANDOFF_URL_PLAN% }"
 # --test-url: at most 10 extra URLs, each an http(s) URL without spaces
-if (( ${#EXTRA_URLS[@]} > 10 )); then print -u2 "--test-url: at most 10 URLs"; exit 2; fi
+if (( ${#EXTRA_URLS[@]} > 10 )); then print -u2 -- "--test-url: at most 10 URLs"; exit 2; fi
 for u in "${EXTRA_URLS[@]}"; do
-  [[ "$u" =~ ^https?://[^[:space:]]+$ ]] || { print -u2 "--test-url needs http:// or https:// URLs without spaces: $u"; exit 2; }
+  [[ "$u" =~ ^https?://[^[:space:]]+$ ]] || { print -u2 -- "--test-url needs http:// or https:// URLs without spaces: $u"; exit 2; }
 done
-if (( SINGLE_ZIP && LIGHT_ONLY )); then print -u2 "--single-zip and --light-only cannot be used together"; exit 2; fi
+if (( SINGLE_ZIP && LIGHT_ONLY )); then print -u2 -- "--single-zip and --light-only cannot be used together"; exit 2; fi
 if (( SINGLE_ZIP )); then PKG_PLAN="package everything into one .zip"; PKG_NOTE="one zip with everything."
 elif (( LIGHT_ONLY )); then PKG_PLAN="package a small .zip only (the sysdiagnose is not kept)"; PKG_NOTE="this is the small zip; the sysdiagnose was not kept (--light-only)."
 else PKG_PLAN="package a small .zip plus a separate -heavy.zip for the Apple sysdiagnose only"; PKG_NOTE="this is the small zip; the Apple sysdiagnose, when the run made one, is in a separate -heavy zip with the same name (send it only if asked). Everything else, including the Hub archive, is in this zip."; fi
 KERB_PLAN=""
-if (( ${#KERBEROS_URLS[@]} > 3 )); then print -u2 "--kerberos-url: at most 3 URLs"; exit 2; fi
+if (( ${#KERBEROS_URLS[@]} > 3 )); then print -u2 -- "--kerberos-url: at most 3 URLs"; exit 2; fi
 for u in "${KERBEROS_URLS[@]}"; do
-  [[ "$u" =~ ^https?://[^[:space:]]+$ ]] || { print -u2 "--kerberos-url needs an http:// or https:// URL without spaces: $u"; exit 2; }
+  [[ "$u" =~ ^https?://[^[:space:]]+$ ]] || { print -u2 -- "--kerberos-url needs an http:// or https:// URL without spaces: $u"; exit 2; }
   KERB_PLAN+="$u "
 done
 [[ -n "$KERB_PLAN" ]] && KERB_PLAN="     + ${#KERBEROS_URLS[@]} Kerberos web test URL(s) (--kerberos-url): ${KERB_PLAN% }"
@@ -281,7 +281,8 @@ D0="$STAGE/system-parts";        D1="$WORK/01-sysdiagnose"
 D2="$WORK/02-psso-state";        D3="$WORK/03-mdm-payload"
 D4="$WORK/04-psso-registration-logs"; D5="$WORK/05-hub-logs"; D6="$WORK/06-validation"
 /bin/mkdir -p "$D0" "$D1" "$D2" "$D3" "$D4" "$D5" "$D6"
-trap '/bin/rm -rf "$STAGE"' EXIT
+STAGE_DONE=0   # set to 1 once the zip is written; until then an early exit keeps the collected files
+trap 'if (( STAGE_DONE )); then /bin/rm -rf "$STAGE"; else print -u2 "The run ended before the zip was written. What was collected so far is kept in: $STAGE"; fi' EXIT
 trap '/bin/rm -rf "$STAGE"; exit 130' INT TERM
 
 CLOG="$WORK/collector.log"
@@ -481,6 +482,20 @@ stamp_utc() {   # "YYYY-MM-DD HH:MM:SS+ZZZZ" -> "MM-DD-YYYY HH:MM:SS UTC"
   if [[ -n "$e" ]]; then TZ=UTC /bin/date -r "$e" '+%m-%d-%Y %H:%M:%S UTC'; else print -r -- "$1"; fi
 }
 
+enroll_log_note() {   # success + one sentence when the ADE enrollment is older than anything in the MDM log slice although the window should reach it (the unified log keeps a limited history)
+  local f="$D3/log-show-mdm-commands.txt" d ep ts fep num unit win
+  [[ -n "$ENROLL_INSTALL_DATE" && -s "$f" ]] || return 1
+  d="${ENROLL_INSTALL_DATE% *}${ENROLL_INSTALL_DATE##* }"
+  ep=$(to_epoch_tz "$d"); [[ -n "$ep" ]] || return 1
+  ts=$(/usr/bin/grep -m1 -E '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}\.[0-9]+[+-][0-9]{4} ' "$f" | /usr/bin/sed -E 's/^([0-9-]+ [0-9:]+)\.[0-9]+([+-][0-9]{4}) .*/\1\2/')
+  fep=$(to_epoch_tz "$ts"); [[ -n "$fep" ]] || return 1
+  (( ep < fep )) || return 1
+  num="${MDM_LOG_WINDOW%[smhd]}"; unit="${MDM_LOG_WINDOW##*[0-9]}"
+  case "$unit" in s) win=$num ;; m) win=$(( num * 60 )) ;; h) win=$(( num * 3600 )) ;; d) win=$(( num * 86400 )) ;; *) return 1 ;; esac
+  (( fep - ($(/bin/date +%s) - win) > 21600 )) || return 1   # the slice starts well after the window start, so the window is not what cut it off
+  print -r -- "the enrollment profile was installed $(stamp_utc "$d"), but the earliest entry in the MDM log slice is $(stamp_utc "$ts"), well after the start of the ${MDM_LOG_WINDOW} window, so macOS most likely no longer holds the enrollment in its log (it keeps a limited history); a longer --log-window cannot recover it"
+}
+
 apple_registration_timeline() {   # <log show --style default file>
   local ts label tl_tmp
   tl_tmp=$(/usr/bin/mktemp)
@@ -586,7 +601,9 @@ sso_payload_summary() {   # <profiles xml> <AppSSO config extract>
     print "    (not shown by 'profiles' for this payload/OS; AppSSO's own copy follows)"
     /usr/bin/grep -E 'https?://|Hosts = ' "$2" 2>/dev/null | /usr/bin/sed -E 's/^[[:space:]]+/    /' | /usr/bin/sort -u
   fi
-  if { xml_values "$1" URLs; /usr/bin/grep -E 'https?://' "$2" 2>/dev/null; } | /usr/bin/grep -qi 'login\.microsoftonline\.com'; then
+  if [[ -z "$(sso_prefixes)" ]]; then
+    :   # no Extensible SSO payload is installed, so there is no URL list to judge
+  elif { xml_values "$1" URLs; /usr/bin/grep -E 'https?://' "$2" 2>/dev/null; } | /usr/bin/grep -qi 'login\.microsoftonline\.com'; then
     print "    'login.microsoftonline.com' listed in URLs: YES"
   else
     print "    'login.microsoftonline.com' listed in URLs: NO"
@@ -601,7 +618,17 @@ profile_events() {   # <mdm log slice, --style default>  -> profile install / up
     -e 's/^([0-9-]+ [0-9:]+)\.[0-9]+([+-][0-9]{4}) .*RemoveProfile === ([^(]*[^( ]) \(.*/\1\2|REMOVED: \3/p' \
     -e 's/^([0-9-]+ [0-9:]+)\.[0-9]+([+-][0-9]{4}) .*RemoveProfilePayloads: Will remove: ([^(]*[^( ]) \(<([^>]*)>.*/\1\2|   payload removed: \3 (\4)/p' \
     -e 's/^([0-9-]+ [0-9:]+)\.[0-9]+([+-][0-9]{4}) .*RemoveProfile for: <Device> \(CheckinCycleStage[0-9]*:([A-Za-z]*):REMOVE.*/\1\2|   removal driven by an MDM check-in cycle (\3)/p' \
-    "$1" 2>/dev/null | /usr/bin/cut -c1-200 | /usr/bin/uniq | /usr/bin/awk -F'|' '$2 ~ /ManagedSettings/ { n++; next } { print } END { if (n) print "|" n " ManagedSettings events omitted (Apple-generated user profile)" }' | while IFS='|' read -r ts label; do
+    "$1" 2>/dev/null | /usr/bin/cut -c1-200 | /usr/bin/uniq | /usr/bin/awk -F'|' '$2 ~ /ManagedSettings/ { n++; next } { print } END { if (n) print "|" n " ManagedSettings events omitted (Apple-generated user profile)" }' | /usr/bin/awk '
+      { i = index($0, "|"); t[NR] = substr($0, 1, i - 1); l[NR] = substr($0, i + 1); k = ""
+        if (l[NR] ~ /^install: /) { k = substr(l[NR], 10); cur = k; tot[k]++; if (tot[k] == 1) first[k] = t[NR]; lastt[k] = t[NR] }
+        else if (l[NR] ~ /^UPDATE of existing profile: /) k = substr(l[NR], 29)
+        else if (l[NR] ~ /^   payload removed: /) k = cur
+        key[NR] = k }
+      END { for (j = 1; j <= NR; j++) { k = key[j]
+              if (k != "" && l[j] ~ /^install: /) seen[k]++
+              if (k != "" && tot[k] >= 3 && tolower(k) !~ /sso/ && seen[k] > 1) continue
+              print t[j] "|" l[j] }
+            for (k in tot) if (tot[k] >= 3 && tolower(k) !~ /sso/) print "|" k ": installed " tot[k] " times in this window (first " first[k] ", last " lastt[k] ", device clock); only the first is listed here, every event is in the raw log slice" }' | while IFS='|' read -r ts label; do
       if [[ -z "$ts" ]]; then print -r -- "    ($label)"; continue; fi
       flag=""
       [[ "$label" == *SSO* ]] && flag="   <== SSO-related"
@@ -860,7 +887,8 @@ AWKEOF
     [[ -n "$MDM_PKG_REPEATS" ]] && print "    The same MDM-managed installer package ran more than once: ${MDM_PKG_REPEATS}."
     MDM_PKG_GAP=$(print -r -- "$pkg_list" | /usr/bin/awk -F'|' 'NF >= 4 { if (($1 in last) && $3 - last[$1] >= 60 && !done) { print $3 - last[$1]; done = 1 } last[$1] = $3 }')
   else
-    print "    (no ADE enrollment from Setup Assistant in this log window; the most recent server requests follow. Use --log-window to reach further back.)"
+    if ENR_NOTE=$(enroll_log_note); then print "    (no ADE enrollment from Setup Assistant in this log window: ${ENR_NOTE}. The most recent server requests follow.)"
+    else print "    (no ADE enrollment from Setup Assistant in this log window; the most recent server requests follow. Use --log-window to reach further back.)"; fi
     /usr/bin/awk -F'|' '$4 == "REQ"' "$all" | /usr/bin/tail -20 > "$win"
     while IFS='|' read -r ep utc ts kind label detail result sig; do
       [[ -z "$ts" ]] && continue
@@ -868,6 +896,7 @@ AWKEOF
       print -r -- "    ${utc}   [device clock $ts]   $txt"
     done < "$win"
   fi
+  MDM_NOTNOW_DELIV=$(/usr/bin/awk -F'|' '$4 == "REQ" && $7 ~ /^NotNow/ && $5 !~ /(List|Info|Information|Status)$/ && $5 !~ /^(Restrictions|AvailableOSUpdates|DeclarativeManagement)$/ { n[$5]++; lastu[$5] = $2 } END { for (k in n) printf "%s%s x%d (last %s)", (c++ ? "; " : ""), k, n[k], lastu[k] }' "$all")
 }
 
 detect_enrollment_date() {   # the ADE/MDM enrollment time = the install date of the profile that holds the MDM payload (needs FLAT)
@@ -881,7 +910,7 @@ detect_enrollment_date() {   # the ADE/MDM enrollment time = the install date of
 }
 
 size_log_window() {   # widen the MDM and registration timeline slices so they reach the ADE enrollment (capped at 14 days); not when --log-window was given
-  local d ep now age need num unit cur days old="$MDM_LOG_WINDOW" capped=0
+  local d ep now age need num unit cur days old="$MDM_LOG_WINDOW"
   (( LOG_WINDOW_SET || TESTS_ONLY )) && return 0
   [[ -n "$ENROLL_INSTALL_DATE" ]] || return 0
   d="${ENROLL_INSTALL_DATE% *}${ENROLL_INSTALL_DATE##* }"
@@ -892,9 +921,12 @@ size_log_window() {   # widen the MDM and registration timeline slices so they r
   case "$unit" in s) cur=$num ;; m) cur=$(( num * 60 )) ;; h) cur=$(( num * 3600 )) ;; d) cur=$(( num * 86400 )) ;; *) return 0 ;; esac
   (( need > cur )) || return 0
   days=$(( (need + 86399) / 86400 ))
-  if (( days > 14 )); then days=14; capped=1; fi
+  if (( days > 14 )); then
+    note "The ADE enrollment ($(stamp_utc "$d")) is older than the 14-day cap, so the MDM and registration timeline slices keep the ${old} log window and the timeline does not include the enrollment"
+    return 0
+  fi
   MDM_LOG_WINDOW="${days}d"
-  note "The MDM and registration timeline slices use a ${MDM_LOG_WINDOW} log window instead of ${old}, to reach the ADE enrollment ($(stamp_utc "$d"))$( (( capped )) && print '; the enrollment is older than the 14-day cap, so the timeline may not include it')"
+  note "The MDM and registration timeline slices use a ${MDM_LOG_WINDOW} log window instead of ${old}, to reach the ADE enrollment ($(stamp_utc "$d"))"
 }
 
 is_sso_profile_name() {   # <profile name as logged, with its /V_n suffix> -> success for a profile that carries an Extensible SSO payload; the installed profiles decide, and only when they cannot be read does a name containing SSO count
@@ -967,7 +999,11 @@ uem_conditions() {   # the conditions Omnissa is fixing in UEM console 2701: wha
   UEM_COND_FILE=""; : > "$out"
   psso_configured || return 0   # PSSO_CFG is only computed later in section 06, so ask the function that computes it
   if [[ -z "$MDM_ENROLL" ]]; then
-    vcheck INFO uem-conditions "not evaluated: no ADE enrollment made in Setup Assistant was found in the log window, and these conditions concern the first minutes after an ADE enrollment (use --log-window to reach further back)"
+    if ENR_NOTE=$(enroll_log_note); then
+      vcheck INFO uem-conditions "not evaluated: no ADE enrollment made in Setup Assistant was found in the log window, and these conditions concern the first minutes after an ADE enrollment. ${ENR_NOTE}"
+    else
+      vcheck INFO uem-conditions "not evaluated: no ADE enrollment made in Setup Assistant was found in the log window, and these conditions concern the first minutes after an ADE enrollment (use --log-window to reach further back)"
+    fi
     return 0
   fi
   dsm=$(print -r -- "$HUB_MODS" | /usr/bin/awk -F= '$1 == "MacOsDesiredStateManagementFeatureFlag" { print $2 }')
@@ -3049,8 +3085,8 @@ capture "$D3/profiles-show-all.txt"            /usr/bin/profiles show -all
 capture "$D3/profiles-show-configuration.txt"  /usr/bin/profiles show -type configuration
 capture "$D3/profiles-show-all-xml.txt"        /usr/bin/profiles show -all -output stdout-xml
 capture "$D3/configurationprofiles-dir-listing.txt" \
-        /bin/zsh -c 'find /var/db/ConfigurationProfiles -maxdepth 2 -exec ls -ldeO {} +'
-for f in "$D3"/profiles-*.txt; do redact_file "$f"; done
+        /bin/zsh -c 'find /var/db/ConfigurationProfiles -maxdepth 2 -exec ls -ldeO {} +; true'   # macOS protects the Store folder, so find prints "Operation not permitted" for it and exits 1; that is normal
+for f in "$D3"/profiles-*.txt(N); do redact_file "$f"; done
 log "  profiles output passed through secret redactor"
 {
   print "# PSSO-related lines (+context) from redacted 'profiles show -all'"
@@ -3076,16 +3112,25 @@ capture "$D3/install-log-events.txt" \
 # 04 - proof the device attempted PSSO registration
 # =============================================================================
 log "== 04 PSSO registration-attempt logs"
+S_STATE="$D2/app-sso-platform-state.txt"   # psso_configured reads the app-sso state and the flattened payload; section 06 sets them again below
+XMLP="$D3/profiles-show-all-xml.txt"
+FLAT="$STAGE/ssoflat.txt"
+plist_flat "$XMLP" "$FLAT_RE" > "$FLAT"
+PSSO_SLICE_WINDOW="$LOG_WINDOW"
+if (( ! LOG_WINDOW_SET )) && ! psso_configured; then
+  PSSO_SLICE_WINDOW="1h"
+  note "This Mac has no Platform SSO configuration, so the PSSO-only log slices (all PSSO lines, PODiagnostics, Hub health) cover the last ${PSSO_SLICE_WINDOW} instead of ${LOG_WINDOW}. Use --log-window to override."
+fi
 PRED_PSSO='(subsystem == "com.apple.AppSSO") OR (process == "AppSSODaemon") OR (process == "AppSSOAgent") OR (subsystem CONTAINS[c] "CompanyPortalMac") OR (eventMessage CONTAINS[c] "PlatformSSO") OR (eventMessage CONTAINS[c] "Platform SSO")'
 PRED_POD='(subsystem == "com.apple.AppSSO") AND (category == "PODiagnostics")'
 PRED_TL='(subsystem == "com.apple.AppSSO" AND (eventMessage CONTAINS "beginDeviceRegistration" OR eventMessage CONTAINS "finishRegistrationWithStatus" OR eventMessage CONTAINS "beginUserRegistration" OR eventMessage CONTAINS "handleUserRegistrationForUser" OR eventMessage CONTAINS "createOrRepairDeviceConfiguration" OR eventMessage CONTAINS "Sending nonce request" OR eventMessage CONTAINS "Sending login request" OR eventMessage CONTAINS "Login Result" OR eventMessage CONTAINS "savePendingSSOTokens" OR eventMessage CONTAINS "removeUserConfigurationForIdentifier" OR eventMessage CONTAINS "Failed to find credential" OR eventMessage CONTAINS "config version changed")) OR (subsystem == "com.apple.macbuddy" AND eventMessage CONTAINS "PlatformSSO") OR (subsystem == "com.ws1.hub.ssoextension" AND (eventMessage CONTAINS "beginUserRegistration" OR eventMessage CONTAINS "beginDeviceRegistration" OR eventMessage CONTAINS "presenting ui" OR eventMessage CONTAINS "registerUser" OR eventMessage CONTAINS "Register user" OR eventMessage CONTAINS "Unhandled registration error" OR eventMessage CONTAINS "registrationDidComplete")) OR (process == "usernoted" AND eventMessage CONTAINS "com.apple.PlatformSSO.notifications" AND (eventMessage CONTAINS "Presenting" OR eventMessage CONTAINS "Received response" OR eventMessage CONTAINS "Removing displayed"))'
 capture "$D4/log-show-psso-all.txt" \
-        /usr/bin/log show --info --debug --style compact --last "$LOG_WINDOW" --predicate "$PRED_PSSO"
+        /usr/bin/log show --info --debug --style compact --last "$PSSO_SLICE_WINDOW" --predicate "$PRED_PSSO"
 capture "$D4/log-show-appsso-PODiagnostics.txt" \
-        /usr/bin/log show --info --debug --style compact --last "$LOG_WINDOW" --predicate "$PRED_POD"
+        /usr/bin/log show --info --debug --style compact --last "$PSSO_SLICE_WINDOW" --predicate "$PRED_POD"
 capture "$D4/log-show-registration-timeline-with-tz.txt" \
         /usr/bin/log show --info --debug --style default --last "$MDM_LOG_WINDOW" --predicate "$PRED_TL"
-for f in "$D3/log-show-mdm-profile-install.txt" "$D3/log-show-mdm-commands.txt" "$D4"/log-show-*.txt; do redact_log_secrets "$f"; done
+for f in "$D3/log-show-mdm-profile-install.txt" "$D3/log-show-mdm-commands.txt" "$D4"/log-show-*.txt(N); do redact_log_secrets "$f"; done
 log "  OAuth code/token URL parameters in log slices redacted"
 {
   print "# PSSO payload settings as logged by AppSSO (the 'profiles' command does not show these settings)."
@@ -3147,12 +3192,12 @@ PRED_HUB='(process == "awcmd") OR (process == "hubd") OR (process == "Intelligen
 capture "$D5/log-show-hub.txt" \
         /usr/bin/log show --info --debug --style compact --last "$LOG_WINDOW" --predicate "$PRED_HUB"
 capture "$D5/log-show-hub-health-with-tz.txt" \
-        /usr/bin/log show --info --debug --style default --last "$LOG_WINDOW" --predicate '(eventMessage CONTAINS "platformSSO") AND (eventMessage CONTAINS "health")'
+        /usr/bin/log show --info --debug --style default --last "$PSSO_SLICE_WINDOW" --predicate '(eventMessage CONTAINS "platformSSO") AND (eventMessage CONTAINS "health")'
 # the commands Hub received on its own agent channel (a PSSO command delivered here instead of to Apple's MDM client is UEM condition 2), plus Hub's module and registration markers
 PRED_HUBCMD='process == "hubd" AND (eventMessage CONTAINS "Install Profile Command" OR eventMessage CONTAINS "Install Application Command" OR eventMessage CONTAINS "Init profile for Agent settings payload" OR eventMessage CONTAINS "Command received with type" OR eventMessage CONTAINS "Deleting command entry from profile_module_commands" OR eventMessage CONTAINS "MDM profile installed" OR eventMessage CONTAINS "is added to enrolled user group" OR eventMessage CONTAINS "Enabling module: " OR eventMessage CONTAINS "Disabling module: ")'
 capture "$D5/log-show-hub-commands.txt" \
         /usr/bin/log show --info --debug --style default --last "$MDM_LOG_WINDOW" --predicate "$PRED_HUBCMD"
-for f in "$D5"/log-show-*.txt; do redact_log_secrets "$f"; done
+for f in "$D5"/log-show-*.txt(N); do redact_log_secrets "$f"; done
 log "  OAuth code/token URL parameters in Hub log slices redacted (hubcli archive + sysdiagnose are NOT redacted)"
 
 # =============================================================================
@@ -3178,6 +3223,9 @@ case "$AWAIT" in
 esac
 MDM_TL="$STAGE/mdm-command-timeline.txt"
 mdm_command_timeline "$D3/log-show-mdm-commands.txt" "$D3/install-log-events.txt" "$D5/log-show-hub-commands.txt" > "$MDM_TL"
+if [[ -n "$MDM_NOTNOW_DELIV" ]] && ! { (( MDM_HAVE )) && [[ -n "$MDM_ENROLL" ]]; }; then
+  vcheck INFO mdm-notnow-delivery "the Mac answered these delivery commands NotNow: ${MDM_NOTNOW_DELIV}. Apple documents NotNow as the device being unable to act on the command at that moment, so the server may send it again later. Whether this delayed a Platform SSO profile is Data unavailable from the Mac alone; compare with the profile install events and the server's command queue."
+fi
 if (( MDM_HAVE )) && [[ -n "$MDM_ENROLL" ]]; then
   if (( MDM_GAP_MAX >= 600 )); then
     vcheck WARN mdm-setup-gap "after the ADE enrollment in Setup Assistant ($(stamp_utc "$MDM_ENROLL")) the MDM server sent no delivery command (a profile or app install) for $(fmt_dur $MDM_GAP_MAX) (from ${MDM_GAP_FROM} to ${MDM_GAP_TO}), and $(fmt_dur $MDM_SPAN) passed from enrollment to its last delivery activity; ${MDM_N_DELIV} delivery command(s) and ${MDM_N_QRY} inventory poll(s) in all, ${MDM_N_APP} of the commands app installs$( [[ -n "$MDM_REPEATS" ]] && print "; installed more than once: ${MDM_REPEATS}")$( [[ -n "$MDM_PKG_REPEATS" ]] && print "; same installer package ran again: ${MDM_PKG_REPEATS}"); ${MDM_SSO_ORDER}. A long app download or install can explain a gap like this; if none was running, the server was waiting on something and not sending"
@@ -3499,7 +3547,7 @@ log "== quick findings"
   HUB_EXT=0
   [[ "$EXT_ID" == *ws1* || "$EXT_ID" == *omnissa* || "$EXT_ID" == *airwatch* ]] && HUB_EXT=1
   if (( ! HUB_EXT && ${hh_bad:-0} > 0 )); then
-    print "    (Hub's PSSO health check evaluates Hub's own SSO extension; this Mac uses ${EXT_ID:-no extension}, so 'unhealthy' here is expected and is not a PSSO problem)"
+    print "    (Hub's PSSO health check evaluates Hub's own SSO extension; this Mac's Platform SSO extension is ${EXT_ID:-not set (the app-sso state holds no registration)}, so 'unhealthy' here is expected and is not a PSSO problem)"
   fi
   if (( HUB_EXT && ${hh_bad:-0} > 0 && REG_TRUE )) && [[ -n "$REG_EPOCH" ]]; then
     hub_health_vs_registration "$D5/log-show-hub-health-with-tz.txt" "$REG_EPOCH"
@@ -3554,7 +3602,7 @@ log "== quick findings"
 # ---- number the files in each folder so they read in order, and fix the names quoted in the text files
 typeset -a RENAMES; RENAMES=()
 /bin/mkdir -p "$D6/network-probes"
-for f in "$D6"/net-*; do [[ -e "$f" ]] && /bin/mv "$f" "$D6/network-probes/"; done
+for f in "$D6"/net-*(N); do [[ -e "$f" ]] && /bin/mv "$f" "$D6/network-probes/"; done
 number_files "$D2" app-sso-platform-state.txt app-sso-listrealms.txt local-account-dscl.txt local-account-id.txt local-accounts-list.txt local-account-psso-link.txt pluginkit-sso-related.txt pluginkit-auth-service-extension.txt pluginkit-all.txt app-sso-help.txt
 number_files "$D3" profiles-status-enrollment.txt profiles-show-enrollment.txt profiles-list.txt profiles-show-configuration.txt profiles-show-all.txt profiles-show-all-xml.txt psso-payload-extract.txt log-show-mdm-profile-install.txt log-show-mdm-commands.txt install-log-events.txt configurationprofiles-dir-listing.txt
 number_files "$D4" log-show-registration-timeline-with-tz.txt log-show-appsso-PODiagnostics.txt psso-config-seen-by-appsso.txt username-trace.txt log-show-psso-all.txt idp-extension-files
@@ -3603,6 +3651,7 @@ ZIP="$OUT_DIR/${BUNDLE}-${RESULT_CODE}.zip"
 HEAVY_ZIP="$OUT_DIR/${BUNDLE}-${RESULT_CODE}-heavy.zip"
 log "== packaging -> $ZIP"
 if /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$WORK" "$ZIP"; then
+  STAGE_DONE=1
   [[ -n "$CONSOLE_USER" ]] && /usr/sbin/chown "$CONSOLE_USER" "$ZIP"
   HEAVY_MSG=""
   if [[ -n "${HEAVY_LIST:-}" ]] && (( ! LIGHT_ONLY )); then
