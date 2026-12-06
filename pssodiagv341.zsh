@@ -1,5 +1,5 @@
 #!/bin/zsh
-# pssodiagv334.zsh v3.3.4
+# pssodiagv341.zsh v3.4.1
 # Options:
 #   -y, --yes               skip the confirmation prompt
 #   -n, --dry-run           print the plan and exit; collect nothing
@@ -8,6 +8,8 @@
 #       --skip-sysdiagnose  skip the (slow) sysdiagnose step
 #       --tests-only        fast mode: no sysdiagnose, no hubcli archive, 3h log window (run it right after a failed attempt)
 #       --no-browser-test   skip the background Safari navigation test
+#       --continue-offline  carry on when the network baseline (DNS and HTTPS to well-known hosts) fails; without it the run stops with exit code 4
+#       --allow-concurrent  start even when another run of this script is active (default: refuse with exit code 5; overlapping runs contaminate each other's logs and Safari test)
 #       --output-dir <path> folder for the finished .zip (default: the folder this script is in)
 #       --single-zip        put everything in ONE .zip (the default writes a small .zip plus a separate -heavy.zip for the Apple sysdiagnose only)
 #       --light-only        write only the small .zip; the sysdiagnose is not kept
@@ -18,7 +20,7 @@
 #       --open-fda-settings open System Settings > Full Disk Access, print the steps, exit
 #   -h, --help
 
-SCRIPT_VERSION="3.3.4"
+SCRIPT_VERSION="3.4.1"
 SCRIPT_PATH=${0:A}
 SCRIPT_DIR=${SCRIPT_PATH:h}
 export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -32,6 +34,8 @@ SINGLE_ZIP=0
 LIGHT_ONLY=0
 OPEN_FDA=0
 NO_BROWSER=0
+CONTINUE_OFFLINE=0
+ALLOW_CONCURRENT=0; LOCK_OWNED=0; LOCKFILE="/private/var/tmp/psso-diag.lock"
 OUT_DIR_ARG=""
 TESTS_ONLY=0
 LOG_WINDOW_SET=0
@@ -58,6 +62,8 @@ while (( $# )); do
     --light-only)        LIGHT_ONLY=1 ;;
     --tests-only)        TESTS_ONLY=1; SKIP_SYSDIAG=1 ;;
     --no-browser-test)   NO_BROWSER=1 ;;
+    --continue-offline)  CONTINUE_OFFLINE=1 ;;
+    --allow-concurrent)  ALLOW_CONCURRENT=1 ;;
     --output-dir)        [[ -n "${2:-}" ]] || { print -u2 -- "--output-dir needs a folder path"; exit 2; }; OUT_DIR_ARG="$2"; shift ;;
     --test-url)          URL_TESTS_ONLY=1
                          while [[ "${2:-}" == http://* || "${2:-}" == https://* ]]; do EXTRA_URLS+=("$2"); shift; done ;;
@@ -246,7 +252,7 @@ PSSO + Hub log collector v$SCRIPT_VERSION
   Full Disk Access     : $(fda_status)
 
 Plan (read-only, except sysdiagnose / hubcli archive):
-  1. Redirect URL network tests, shown live: each vendor's default URLs plus the URLs your payload lists
+  1. Network baseline first (DNS and HTTPS to Apple and Microsoft hosts; the run stops if there is no network, unless --continue-offline), then the Redirect URL network tests, shown live: each vendor's default URLs plus the URLs your payload lists
   2. sysdiagnose                                   ($( (( SKIP_SYSDIAG )) && print 'SKIPPED' || print 'several minutes; waits if another sysdiagnose is running'))
   3. app-sso platform -s, app-sso -l, pluginkit    (run as $CONSOLE_USER)
   4. profiles/MDM evidence for the PSSO payload, plus the MDM command and app install timeline, and a time zone report    (secrets best-effort redacted)
@@ -275,6 +281,20 @@ HOST=$(/usr/sbin/scutil --get LocalHostName 2>/dev/null || /bin/hostname -s)
 HOST=${HOST//[^A-Za-z0-9_-]/_}
 TS=$(/bin/date +%Y%m%d-%H%M%S)
 BUNDLE="PSSO-Diag-${HOST}-${TS}"
+# run lock: two runs at once contaminate each other (log slices, the Safari test, sysdiagnose), so refuse unless --allow-concurrent
+if (( ! ALLOW_CONCURRENT )); then
+  if [[ -r "$LOCKFILE" ]]; then
+    LOCK_PID=$(<"$LOCKFILE")
+    LOCK_CMD=""; [[ "$LOCK_PID" == <-> ]] && LOCK_CMD=$(/bin/ps -p "$LOCK_PID" -o command= 2>/dev/null)
+    # active = the PID is alive and ps does not show it is some other program (a reused PID); if ps says nothing, trust the live PID
+    if [[ "$LOCK_PID" == <-> ]] && /bin/kill -0 "$LOCK_PID" 2>/dev/null && [[ -z "$LOCK_CMD" || "$LOCK_CMD" == *zsh* ]]; then
+      print -u2 -- "Stopped: another run of this script is active (process $LOCK_PID, lock file $LOCKFILE)."
+      print -u2 -- "Wait for it to finish, or start anyway with --allow-concurrent (the two runs will contaminate each other's logs)."
+      exit 5
+    fi
+  fi
+  print -r -- "$$" > "$LOCKFILE" 2>/dev/null && LOCK_OWNED=1
+fi
 STAGE=$(/usr/bin/mktemp -d /private/var/tmp/psso-collect.XXXXXX) || { print -u2 "mktemp failed"; exit 1; }
 WORK="$STAGE/$BUNDLE"
 D0="$STAGE/system-parts";        D1="$WORK/01-sysdiagnose"
@@ -282,8 +302,8 @@ D2="$WORK/02-psso-state";        D3="$WORK/03-mdm-payload"
 D4="$WORK/04-psso-registration-logs"; D5="$WORK/05-hub-logs"; D6="$WORK/06-validation"
 /bin/mkdir -p "$D0" "$D1" "$D2" "$D3" "$D4" "$D5" "$D6"
 STAGE_DONE=0   # set to 1 once the zip is written; until then an early exit keeps the collected files
-trap 'if (( STAGE_DONE )); then /bin/rm -rf "$STAGE"; else print -u2 "The run ended before the zip was written. What was collected so far is kept in: $STAGE"; fi' EXIT
-trap '/bin/rm -rf "$STAGE"; exit 130' INT TERM
+trap '(( LOCK_OWNED )) && /bin/rm -f "$LOCKFILE"; if (( STAGE_DONE )); then /bin/rm -rf "$STAGE"; else print -u2 "The run ended before the zip was written. What was collected so far is kept in: $STAGE"; fi' EXIT
+trap '(( LOCK_OWNED )) && /bin/rm -f "$LOCKFILE"; /bin/rm -rf "$STAGE"; exit 130' INT TERM
 
 CLOG="$WORK/collector.log"
 log()     { print -r -- "[$(/bin/date -u '+%m-%d-%Y %H:%M:%S UTC')] $*" | /usr/bin/tee -a "$CLOG"; }
@@ -294,7 +314,7 @@ note_quiet() { NOTES+=("$*"); print -r -- "[$(/bin/date -u '+%m-%d-%Y %H:%M:%S U
 # capture <outfile> <command...>  - run as root, keep stdout+stderr+exit code
 capture() {
   local out="$1"; shift
-  local rc
+  local rc rctag
   {
     print -r -- "# command : ${(j: :)${(q)@}}"
     print -r -- "# started : $(/bin/date -u '+%m-%d-%Y %H:%M:%S UTC') (device clock $(/bin/date '+%H:%M:%S %Z'))"
@@ -303,7 +323,11 @@ capture() {
   "$@" >> "$out" 2>&1
   rc=$?
   print -r -- "# ---- exit code: $rc" >> "$out"
-  log "  [rc=$rc] ${out:t}"
+  rctag="rc=$rc"
+  case "${out:t:r}" in   # these commands exit 1 when they find nothing, which is a normal answer
+    companyportal-pkg-info|pluginkit-auth-service-extension|pluginkit-sso-related|sso-crash-reports|network-agents) (( rc == 1 )) && rctag="rc=1, nothing found" ;;
+  esac
+  log "  [$rctag] ${out:t}"
   return $rc
 }
 
@@ -631,7 +655,7 @@ profile_events() {   # <mdm log slice, --style default>  -> profile install / up
             for (k in tot) if (tot[k] >= 3 && tolower(k) !~ /sso/) print "|" k ": installed " tot[k] " times in this window (first " first[k] ", last " lastt[k] ", device clock); only the first is listed here, every event is in the raw log slice" }' | while IFS='|' read -r ts label; do
       if [[ -z "$ts" ]]; then print -r -- "    ($label)"; continue; fi
       flag=""
-      [[ "$label" == *SSO* ]] && flag="   <== SSO-related"
+      [[ "$label" != " "* ]] && is_sso_profile_name "${label#*: }" && flag="   <== SSO-related"   # the installed profiles decide (payload type), not whether the name contains SSO
       print -r -- "    $(stamp_utc "$ts")   [device clock $ts]   ${label}${flag}"
     done)
   if [[ -n "$out" ]]; then print -r -- "$out"; else print "    (none in the log window)"; fi
@@ -758,8 +782,8 @@ function flush_req() {
       s = $0; sub(/.*Extracting file:\/\//, "", s); sub(/ \(destination.*/, "", s)
       pkg = s; sub(/#.*/, "", pkg); k = split(pkg, parts, "/"); pname = parts[k]
       comp = s; if (index(comp, "#") > 0) sub(/.*#/, "", comp); else comp = ""
-      if (pname == lastp) { if (comp != "") pdesc = substr(pdesc, 1, length(pdesc) - 1) ", " comp "]" }
-      else { pdesc = pdesc (pdesc == "" ? "" : "; ") shortpkg(pname) (comp != "" ? "[" comp "]" : ""); psig = psig (psig == "" ? "" : "+") pname; lastp = pname }
+      if (pname == lastp) { if (comp != "") { pdesc = substr(pdesc, 1, length(pdesc) - 1) ", " comp "]"; psig = psig "," comp } }
+      else { pdesc = pdesc (pdesc == "" ? "" : "; ") shortpkg(pname) (comp != "" ? "[" comp "]" : ""); psig = psig (psig == "" ? "" : "+") pname (comp != "" ? "#" comp : ""); lastp = pname }   # the signature names the packages inside too: a generic outer name such as encrypted.pkg must not make different apps look like the same installer
     }
   } else if (match($0, /installd\[[0-9]+\]: Installed "/)) {
     flush_req()
@@ -1466,9 +1490,39 @@ safari_probe() {   # safari_probe <url> <evidence file>  -> SP_N (AppSSO beginAu
   run_as_user /usr/bin/open -g -a Safari "$url" >/dev/null 2>&1
   /bin/sleep 15
   capture "$out" /usr/bin/log show --info --debug --style default --start "$t0" --predicate '(subsystem == "com.apple.AppSSO") AND (eventMessage CONTAINS "beginAuthorization")'
-  SP_N=$(/usr/bin/grep -v '^#' "$out" | /usr/bin/grep -c 'beginAuthorization')
+  SP_N=$(/usr/bin/grep -v '^#' "$out" | /usr/bin/grep -c 'Safari: (AppSSO).*beginAuthorizationWithURL')   # requests made by the Safari process itself; the same request also appears on AppSSOCore and AppSSOAgent lines, which are not counted
   SP_EXT=$(/usr/bin/grep -v '^#' "$out" | /usr/bin/grep -o 'extensionBundleId = [A-Za-z0-9.]*' | /usr/bin/sed 's/^extensionBundleId = //' | /usr/bin/sort -u | /usr/bin/tr '\n' ' ')
   SP_EXT="${SP_EXT% }"
+  ext_log_outcome "$t0" "${out%.txt}-extension-log.txt"
+}
+
+# ext_log_outcome <start, device clock YYYY-MM-DD HH:MM:SS> <evidence file>
+# Reads the newest Microsoft SSO extension log (the container file; its first field is the Mac's clock) for lines since <start>.
+# Sets EL_REQ (browser SSO requests), EL_BARE (requests for a bare IdP URL with no tenant, which the extension ignores: -51100),
+# EL_OK / EL_FAIL (browser SSO responses) and EL_PRT (requests that carried the PRT SSO cookie header); EL_HAVE=1 when a log was read.
+ext_log_outcome() {
+  local since="$1" ev="$2" d f res
+  local -a files
+  EL_HAVE=0; EL_REQ=0; EL_BARE=0; EL_OK=0; EL_FAIL=0; EL_PRT=0
+  [[ -n "$USER_HOME" ]] || return 0
+  d="$USER_HOME/Library/Containers/com.microsoft.CompanyPortalMac.ssoextension/Data/Library/Caches/Logs/Microsoft/SSOExtension"
+  files=( "$d"/SSOExtension*(N.om[1]) )
+  f="${files[1]:-}"
+  [[ -n "$f" && -r "$f" ]] || return 0
+  /usr/bin/awk -v since="$since" 'substr($0,1,19) >= since && /\[Browser SSO\]|Ignoring this SSO request|authority must have AAD tenant|Adding SSO-cookie header/' "$f" > "$ev" 2>/dev/null
+  res=$(/usr/bin/awk '
+    /\[Browser SSO\] Request URL host/ { req++; if ($0 ~ /protocol \/$/ || $0 ~ /protocol \/[ ]*$/) bare++ }
+    /\[Browser SSO\] SSO response is successful 1/ { ok++ }
+    /\[Browser SSO\] SSO response is successful 0/ { fail++ }
+    /Adding SSO-cookie header with PRT/ { prt++ }
+    END { print req+0, bare+0, ok+0, fail+0, prt+0 }' "$ev")
+  read -r EL_REQ EL_BARE EL_OK EL_FAIL EL_PRT <<< "$res"
+  EL_HAVE=1
+}
+
+ext_log_summary() {   # one sentence about EL_*; empty when no extension log was read
+  (( EL_HAVE )) || return 0
+  print -r -- "Extension log in the same window: ${EL_REQ} browser SSO request(s), ${EL_BARE} for a bare sign-in URL with no tenant (the extension ignores those: -51100, expected), ${EL_PRT} sent with the PRT SSO cookie header, ${EL_OK} answered with a successful SSO response, ${EL_FAIL} unsuccessful."
 }
 
 safari_navigation_test() {   # background Safari navigation to each payload URL; look for AppSSO authorization activity
@@ -1476,6 +1530,7 @@ safari_navigation_test() {   # background Safari navigation to each payload URL;
   if (( NO_BROWSER )); then vcheck SKIP safari-navigation "skipped (--no-browser-test)"; return; fi
   if [[ -z "$CONSOLE_USER" ]]; then vcheck SKIP safari-navigation "no console user logged in"; return; fi
   if [[ -z "$URLS" ]]; then vcheck SKIP safari-navigation "no SSO payload URLs known"; return; fi
+  if [[ "$REG" != true ]]; then vcheck SKIP safari-navigation "not tested: Platform SSO is not registered on this Mac, so the extension cannot sign anyone in yet"; return; fi
   while IFS= read -r url; do
     [[ -z "$url" ]] && continue
     h=$(url_host "$url")
@@ -1484,11 +1539,15 @@ safari_navigation_test() {   # background Safari navigation to each payload URL;
       continue
     fi
     idx=$(( idx + 1 ))
-    (( idx > 3 )) && break
+    (( idx > 10 )) && { vcheck INFO safari-navigation-limit "only the first 10 payload URLs were opened in Safari (15 s each)"; break; }
     out="$D6/safari-navigation-$idx.txt"
     safari_probe "$url" "$out"
     if (( ${SP_N:-0} > 0 )); then
-      vcheck PASS "safari-navigation:$url" "AppSSO began ${SP_N} authorization(s) after Safari opened it - the URL was handed to ${SP_EXT:-the extension}"
+      if (( EL_HAVE && EL_OK == 0 )); then
+        vcheck WARN "safari-navigation:$url" "Safari started ${SP_N} AppSSO authorization request(s) after opening it and the URL was handed to ${SP_EXT:-the extension}, but the extension log shows no successful SSO response in the window. $(ext_log_summary) See safari-navigation-${idx}-extension-log.txt"
+      else
+        vcheck PASS "safari-navigation:$url" "Safari started ${SP_N} AppSSO authorization request(s) after opening it - the URL was handed to ${SP_EXT:-the extension} (the log masks the URL, so the match is by timing, not by name). $(ext_log_summary)"
+      fi
     else
       vcheck WARN "safari-navigation:$url" "no AppSSO authorization activity within 15 s of Safari opening it - the URL was not handed to the extension (see the associated-domain and AASA results)"
     fi
@@ -1566,7 +1625,7 @@ handoff_urls() {   # --handoff-url: static checks (payload prefix, swcutil, AASA
     fi
     safari_probe "$url" "$out"
     if (( ${SP_N:-0} > 0 )); then
-      vcheck PASS "handoff-url:$url" "handed to ${SP_EXT:-an extension} (${SP_N} AppSSO authorization(s) within 15 s). Payload prefix: ${match:-none by the prefix reading used here}; ${swc_txt}; ${aasa_txt}"
+      vcheck PASS "handoff-url:$url" "handed to ${SP_EXT:-an extension} (${SP_N} AppSSO authorization(s) within 15 s). $(ext_log_summary) Payload prefix: ${match:-none by the prefix reading used here}; ${swc_txt}; ${aasa_txt}"
     else
       vcheck WARN "handoff-url:$url" "NOT handed to any extension (0 AppSSO authorizations within 15 s). ${reasons}Payload prefix: ${match:-none}; ${swc_txt}; ${aasa_txt}"
     fi
@@ -2045,6 +2104,16 @@ $(works_line 'clock in step with Apple time' '^clock-skew$')"
   return 0
 }
 
+user_reg_evidence() {   # evidence in the PSSO state file that a user registration finished; prints a short list (empty when none)
+  local st="${S_STATE:-$D2/app-sso-platform-state.txt}" ev="" rec
+  [[ -r "$st" ]] || return 0
+  rec=$(/usr/bin/awk '/^Received:/ { getline; print; exit }' "$st" 2>/dev/null)
+  [[ -n "$rec" && "$rec" != "None"* ]] && ev+="an SSO token received ${rec}, "
+  /usr/bin/awk '/^User Configuration:/ {u=1} u && /"_sepKeyData"/ {f=1} END {exit !f}' "$st" 2>/dev/null && ev+="a user Secure Enclave key, "
+  /usr/bin/grep -q '"importSuccessful" : true' "$st" 2>/dev/null && ev+="a successful Kerberos ticket import, "
+  print -r -- "${ev%, }"
+}
+
 compute_result() {   # sets RESULT_CODE and RESULT_LINE (one plain sentence) and RESULT_WHY (one more sentence)
   local nfail nwarn has_cfg=0 has_krb=0 krb_realm="" e2 r2 nkf nkw nkp nother p outcome LA_TIME shown responded lastlogin
   nfail=$(/usr/bin/grep -c '^FAIL|' "$VAL" 2>/dev/null); nwarn=$(/usr/bin/grep -c '^WARN|' "$VAL" 2>/dev/null)
@@ -2080,8 +2149,15 @@ compute_result() {   # sets RESULT_CODE and RESULT_LINE (one plain sentence) and
       else RESULT_WHY="No registration attempt was found in the last ${LOG_WINDOW}. The profile may be new, the notification may not have appeared, or the window is too short (use --log-window)."; fi
     fi
   elif [[ -z "$UST" || "$UST" != *Normal* ]]; then
-    RESULT_CODE="DEVICE-ONLY"; RESULT_LINE="The Mac is registered, but the user is NOT registered."
-    RESULT_WHY="User state: ${UST:-none}. The user still has to complete the registration, or it failed."
+    RESULT_CODE="DEVICE-ONLY"
+    UREV=$(user_reg_evidence)
+    if [[ -n "$UST" && -n "$UREV" ]]; then
+      RESULT_LINE="The Mac is registered. The user state is ${UST}, not POUserStateNormal."
+      RESULT_WHY="The state file also holds evidence of a finished user registration: ${UREV}. macOS still reports ${UST}. Apple documents no meaning for this value (Data unavailable), so this is not shown to be an unregistered user; check whether the user must sign in to Platform SSO again."
+    else
+      RESULT_LINE="The Mac is registered, but the user is NOT registered."
+      RESULT_WHY="User state: ${UST:-none}. The user still has to complete the registration, or it failed."
+    fi
   elif (( nfail > 0 )); then
     RESULT_CODE="REGISTERED-WITH-FAILURES"; RESULT_LINE="Platform SSO is registered (user state Normal), but ${nfail} automated check(s) FAILED."
     RESULT_WHY="Registration works, but something around it is wrong. Read the DIAGNOSIS and the FAIL lines below."
@@ -2255,8 +2331,8 @@ FLAT_RE='(\.PayloadType$|\.ExtensionIdentifier$|\.TeamIdentifier$|\.Type$|\.Real
 ENROLL_INSTALL_DATE=""
 RURL_APPLE_HOSTS=(https://app-site-association.cdn-apple.com https://app-site-association.networking.apple)
 RURL_PROXY_ARGS=(); RURL_PROXY_NOTE=""
-RURL_TABLE=""; RURL_Q=""; RURL_EV=""
-RURL_REQ_FAILED=0; RURL_ANY_FAIL=0; RURL_N_TESTED=0; RURL_N_OK=0; RURL_VENDOR_RAN=0; RURL_ASKED_RAN=0
+RURL_TABLE=""; RURL_Q=""; RURL_QP=""; RURL_EV=""
+RURL_CFG_MISSING=0; RURL_REQ_FAILED=0; RURL_ANY_FAIL=0; RURL_N_TESTED=0; RURL_N_OK=0; RURL_VENDOR_RAN=0; RURL_ASKED_RAN=0
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then C_OK=$'\e[32m'; C_BAD=$'\e[31m'; C_WARN=$'\e[33m'; C_OFF=$'\e[0m'; else C_OK=""; C_BAD=""; C_WARN=""; C_OFF=""; fi
 
 rurl_say() {   # rurl_say <plain text> [colored text]: the terminal gets the colored text, the evidence file the plain text
@@ -2264,7 +2340,9 @@ rurl_say() {   # rurl_say <plain text> [colored text]: the terminal gets the col
   [[ -n "$RURL_EV" ]] && print -r -- "$1" >> "$RURL_EV"
   return 0
 }
-rurl_q() { print -r -- "$1|$2|$3" >> "$RURL_Q"; }   # a result for the validation list (STATUS|name|detail)
+rurl_q() {   # a result for the validation list (STATUS|name|detail); the minimum-URL-list results wait in their own queue until the registration checks are done
+  case "$2" in redirect-url-payload*) print -r -- "$1|$2|$3" >> "$RURL_QP" ;; *) print -r -- "$1|$2|$3" >> "$RURL_Q" ;; esac
+}
 
 rurl_vendor() {   # extension identifier -> which vendor it belongs to
   case "$1" in
@@ -2435,7 +2513,7 @@ rurl_test_microsoft() {
       printf '  %-48s %s\n' "$u" "${C_OK}included in your payload${C_OFF}"; [[ -n "$RURL_EV" ]] && printf '  %-48s %s\n' "$u" "included in your payload" >> "$RURL_EV"
     else
       printf '  %-48s %s\n' "$u" "${C_BAD}MISSING from your payload - Microsoft requires it; add it to the URLs list${C_OFF}"; [[ -n "$RURL_EV" ]] && printf '  %-48s %s\n' "$u" "MISSING from your payload - Microsoft requires it; add it to the URLs list" >> "$RURL_EV"
-      missing+="$u "; rurl_q FAIL "redirect-url-payload:microsoft:${u}" "Microsoft requires ${u} in the payload's URLs and it is missing - add it"; RURL_REQ_FAILED=1; RURL_ANY_FAIL=1
+      missing+="$u "; rurl_q FAIL "redirect-url-payload:microsoft:${u}" "Microsoft requires ${u} in the payload's URLs and it is missing - add it"; RURL_CFG_MISSING=1; RURL_ANY_FAIL=1
     fi
   done
   [[ -z "$missing" ]] && rurl_q PASS "redirect-url-payload:microsoft" "all 3 URLs Microsoft requires are in the payload"
@@ -2452,7 +2530,7 @@ rurl_test_okta() {
   if [[ -z "$orgs" ]]; then
     rurl_say ""; rurl_say "Testing Okta Redirect URLs..."
     rurl_say "  Could not find your Okta org in the payload (no URLs listed and no OktaVerify.OrgUrl), so there is nothing to test." "${C_BAD}  Could not find your Okta org in the payload (no URLs listed and no OktaVerify.OrgUrl), so there is nothing to test.${C_OFF}"
-    rurl_q FAIL "redirect-url-payload:okta" "no Okta org URL found in the payload (no URLs and no OktaVerify.OrgUrl)"; RURL_REQ_FAILED=1; RURL_ANY_FAIL=1
+    rurl_q FAIL "redirect-url-payload:okta" "no Okta org URL found in the payload (no URLs and no OktaVerify.OrgUrl)"; RURL_CFG_MISSING=1; RURL_ANY_FAIL=1
     return 0
   fi
   while IFS= read -r org; do
@@ -2474,7 +2552,7 @@ rurl_test_okta() {
         printf '  %-60s %s\n' "$u" "${C_BAD}MISSING from your payload - Okta documents it; add it to the URLs list${C_OFF}"; [[ -n "$RURL_EV" ]] && printf '  %-60s %s\n' "$u" "MISSING from your payload - Okta documents it; add it to the URLs list" >> "$RURL_EV"
         missing+="$u "
         if [[ "$opath" == /device-access/api/v1/nonce && "$auth" != *SecureEnclave* ]]; then rurl_q INFO "redirect-url-payload:okta:${u}" "Okta documents ${u}; it is not in the payload (needed for Secure Enclave, not for password sync)"
-        else rurl_q FAIL "redirect-url-payload:okta:${u}" "Okta documents ${u} and it is missing from the payload - add it"; RURL_REQ_FAILED=1; RURL_ANY_FAIL=1; fi
+        else rurl_q FAIL "redirect-url-payload:okta:${u}" "Okta documents ${u} and it is missing from the payload - add it"; RURL_CFG_MISSING=1; RURL_ANY_FAIL=1; fi
       fi
     done
     [[ -z "$missing" ]] && rurl_q PASS "redirect-url-payload:okta:${org}" "all 3 Okta URLs for ${org} are in the payload"
@@ -2492,7 +2570,7 @@ rurl_test_hub() {
   if [[ -z "$tenants" ]]; then
     rurl_say ""; rurl_say "Testing Omnissa Hub Redirect URLs..."
     rurl_say "  Could not find your Access tenant in the payload (no .../mpsso URL and no AuthorizationRules URLPrefix), so there is nothing to test." "${C_BAD}  Could not find your Access tenant in the payload (no .../mpsso URL and no AuthorizationRules URLPrefix), so there is nothing to test.${C_OFF}"
-    rurl_q FAIL "redirect-url-payload:omnissa" "no Access tenant found in the payload (no .../mpsso URL and no AuthorizationRules URLPrefix)"; RURL_REQ_FAILED=1; RURL_ANY_FAIL=1
+    rurl_q FAIL "redirect-url-payload:omnissa" "no Access tenant found in the payload (no .../mpsso URL and no AuthorizationRules URLPrefix)"; RURL_CFG_MISSING=1; RURL_ANY_FAIL=1
     return 0
   fi
   while IFS= read -r t; do
@@ -2506,7 +2584,7 @@ rurl_test_hub() {
       rurl_q PASS "redirect-url-payload:omnissa:${t}" "https://${t}/mpsso is in the payload"
     else
       printf '  %-60s %s\n' "$u" "${C_BAD}MISSING from your payload - Omnissa documents it; add it to the URLs list${C_OFF}"; [[ -n "$RURL_EV" ]] && printf '  %-60s %s\n' "$u" "MISSING from your payload - Omnissa documents it; add it to the URLs list" >> "$RURL_EV"
-      rurl_q FAIL "redirect-url-payload:omnissa:${u}" "Omnissa documents ${u} and it is missing from the payload - add it"; RURL_REQ_FAILED=1; RURL_ANY_FAIL=1
+      rurl_q FAIL "redirect-url-payload:omnissa:${u}" "Omnissa documents ${u} and it is missing from the payload - add it"; RURL_CFG_MISSING=1; RURL_ANY_FAIL=1
     fi
     extras=$(rurl_extras "$pay" "$u")
     rurl_test_extras omnissa "Omnissa Hub" "$extras" "$u"
@@ -2549,9 +2627,9 @@ rurl_test_asked() {   # URLs the person running the script asked for with --test
 
 run_redirect_url_tests() {   # needs STAGE; EXTRA_URLS optional. Returns 1 when something required failed.
   local xml vendors v e
-  RURL_TABLE="$STAGE/rurl-payloads.txt"; RURL_Q="$STAGE/redirect-url-queue.txt"; RURL_EV="$STAGE/redirect-url-tests.txt"
-  : > "$RURL_Q"; : > "$RURL_EV"
-  RURL_REQ_FAILED=0; RURL_ANY_FAIL=0; RURL_N_TESTED=0; RURL_N_OK=0; RURL_VENDOR_RAN=0; RURL_ASKED_RAN=0
+  RURL_TABLE="$STAGE/rurl-payloads.txt"; RURL_Q="$STAGE/redirect-url-queue.txt"; RURL_QP="$STAGE/redirect-url-payload-queue.txt"; RURL_EV="$STAGE/redirect-url-tests.txt"
+  : > "$RURL_Q"; : > "$RURL_QP"; : > "$RURL_EV"
+  RURL_CFG_MISSING=0; RURL_REQ_FAILED=0; RURL_ANY_FAIL=0; RURL_N_TESTED=0; RURL_N_OK=0; RURL_VENDOR_RAN=0; RURL_ASKED_RAN=0
   rurl_say ""
   rurl_say "================================================================================"
   rurl_say "Redirect URL network tests - run first; each URL and its result appear as it is tested"
@@ -2587,21 +2665,68 @@ run_redirect_url_tests() {   # needs STAGE; EXTRA_URLS optional. Returns 1 when 
   rurl_say ""
   if (( RURL_N_TESTED == 0 )); then rurl_say "Summary: no URLs were tested."
   else rurl_say "Summary: ${RURL_N_TESTED} URL(s) tested, ${RURL_N_OK} reachable, $(( RURL_N_TESTED - RURL_N_OK )) not reachable or reporting an error."; fi
-  if (( RURL_REQ_FAILED )); then rurl_say "At least one required URL could not be reached, or is missing from the payload." "${C_BAD}At least one required URL could not be reached, or is missing from the payload.${C_OFF}"
+  if (( RURL_REQ_FAILED )); then rurl_say "At least one required URL could not be reached." "${C_BAD}At least one required URL could not be reached.${C_OFF}"
+  elif (( RURL_CFG_MISSING )); then rurl_say "At least one URL the vendor requires is missing from the payload (a configuration finding; the network is not the problem)." "${C_BAD}At least one URL the vendor requires is missing from the payload (a configuration finding; the network is not the problem).${C_OFF}"
   elif (( RURL_N_TESTED == 0 )); then :
   elif (( RURL_ANY_FAIL || RURL_N_OK < RURL_N_TESTED )); then rurl_say "Some URLs need attention (see above)."
   elif (( RURL_VENDOR_RAN )); then rurl_say "Every URL tested is reachable, and every URL the vendor requires is in the payload." "${C_OK}Every URL tested is reachable, and every URL the vendor requires is in the payload.${C_OFF}"
   else rurl_say "Every URL tested is reachable." "${C_OK}Every URL tested is reachable.${C_OFF}"; fi
   /bin/rm -f "$xml" "$FLAT"
-  (( RURL_REQ_FAILED || RURL_ANY_FAIL )) && return 1
+  (( RURL_REQ_FAILED || RURL_CFG_MISSING || RURL_ANY_FAIL )) && return 1
   return 0
+}
+
+BASELINE_URLS=(https://www.apple.com/ https://app-site-association.cdn-apple.com/ https://www.microsoft.com/)
+network_baseline_gate() {   # DNS and HTTPS to well-known hosts, before anything else; stops the run (exit 4) when none can be reached, unless --continue-offline
+  local u n=0 alive=0 dns=0 prx=0 col why ev="$STAGE/network-baseline.txt"
+  BASE_Q="$STAGE/network-baseline-queue.txt"; : > "$BASE_Q"; : > "$ev"
+  rurl_proxy_setup
+  print ""
+  print "Network baseline - DNS and HTTPS to well-known hosts, before anything else"
+  print "Proxy: ${RURL_PROXY_NOTE}"
+  print -r -- "Network baseline - DNS and HTTPS to well-known hosts. Proxy: ${RURL_PROXY_NOTE}" >> "$ev"
+  for u in "${BASELINE_URLS[@]}"; do
+    printf '  %-48s ' "$u"
+    rurl_probe "$u"; n=$(( n + 1 ))
+    case "$RP_STATUS" in ok) col="$C_OK" ;; err) col="$C_WARN" ;; *) col="$C_BAD" ;; esac
+    print -r -- "${col}${RP_TEXT}${C_OFF}"
+    printf '  %-48s %s\n' "$u" "$RP_TEXT" >> "$ev"
+    case "$RP_STATUS" in
+      ok|err) alive=$(( alive + 1 )) ;;   # an HTTP answer: DNS and the connection work
+      *) case "$RP_RC" in
+           6) dns=$(( dns + 1 )) ;;
+           35|51|53|54|58|59|60|64|66|77|82|83|90|91) [[ "$RP_TEXT" == *"proxy refused"* ]] && prx=$(( prx + 1 )) || alive=$(( alive + 1 )) ;;   # a TLS or certificate problem means a connection was made
+           *) [[ "$RP_TEXT" == *"proxy refused"* ]] && prx=$(( prx + 1 )) ;;
+         esac ;;
+    esac
+  done
+  if (( alive == 0 )); then
+    if (( dns == n )); then why="no name could be resolved, so DNS is not working (or a DNS filter or proxy is blocking every lookup)"
+    elif (( prx == n )); then why="a proxy refused every connection, so nothing outside this network can be reached through it"
+    else why="none of the hosts could be reached or answered in time, so this Mac has no working internet connection (or a firewall or proxy blocks everything)"; fi
+    print -r -- "FAIL|network-baseline|none of the ${n} baseline hosts could be reached: ${why}" >> "$BASE_Q"
+    log "network baseline FAILED: ${why}"
+    if (( CONTINUE_OFFLINE )); then
+      print "${C_WARN}The network baseline failed, and --continue-offline was given, so the run carries on. Every network check below will fail.${C_OFF}"
+    else
+      print ""
+      print "${C_BAD}Stopped: ${why}.${C_OFF}"
+      print "Nothing else was collected, because the remaining tests need a working network. Fix DNS or the connection and run again, or add --continue-offline to collect the local evidence anyway."
+      STAGE_DONE=1
+      exit 4
+    fi
+  elif (( alive < n )); then
+    print -r -- "WARN|network-baseline|$(( n - alive )) of ${n} baseline hosts could not be reached (the others answered), so the network works but something is blocking some destinations" >> "$BASE_Q"
+  else
+    print -r -- "PASS|network-baseline|DNS and HTTPS work: all ${n} baseline hosts answered" >> "$BASE_Q"
+  fi
 }
 
 rurl_continue_prompt() {   # full run only: when a required URL failed, let the person decide whether to carry on
   (( RURL_REQ_FAILED )) || return 0
   if (( ASSUME_YES )); then print "(--yes: continuing with the full collection anyway)"; return 0; fi
   print ""
-  print "At least one URL this payload needs could not be reached, or is missing from the payload."
+  print "At least one URL this payload needs could not be reached."
   print "The full collection can still run (its logs may show more), or you can stop now and fix the network first."
   print -n "Continue with the full collection? [Y/n] "
   read -r REPLY </dev/tty || return 0
@@ -2954,10 +3079,14 @@ hub_authorization_check() {
 }
 
 # Attributes "authority must have AAD tenant" (-51100) errors in the Microsoft SSO extension log to the requester:
-# the bundle named on the "Created Browser SSO request" line with the same TID. Sets TENANT_TOTAL / TENANT_HUB / TENANT_SAFARI / TENANT_OTHER.
+# the bundle named on the "Created Browser SSO request" line with the same TID. One event = the "Creating Error with description"
+# line (the same error is logged a second time on the "Failed to create operation request" line, which is not counted).
+# A request whose "[Browser SSO] Request URL host H, protocol /" line shows a bare sign-in URL (no tenant) is counted apart as TENANT_BARE:
+# the extension ignores it by design, and the script's own Safari test opens such URLs.
+# Sets TENANT_TOTAL / TENANT_HUB / TENANT_SAFARI / TENANT_OTHER (the real ones) and TENANT_BARE.
 tenant_error_attribution() {
   local f tally who n
-  TENANT_TOTAL=0; TENANT_HUB=0; TENANT_SAFARI=0; TENANT_OTHER=0
+  TENANT_TOTAL=0; TENANT_HUB=0; TENANT_SAFARI=0; TENANT_OTHER=0; TENANT_BARE=0
   tally=$(
     { /usr/bin/find "$D4" -name 'SSOExtension*' -type f 2>/dev/null; } | while IFS= read -r f; do
       /usr/bin/grep -q 'authority must have AAD tenant' "$f" 2>/dev/null || continue
@@ -2967,12 +3096,17 @@ tenant_error_attribution() {
           b = $0; sub(/.*Created Browser SSO request for bundle identifier /, "", b); sub(/[ ,].*$/, "", b); sub(/\.$/, "", b)
           if (tid != "") who[tid] = b
         }
-        /authority must have AAD tenant/ { cnt[(tid != "" && (tid in who)) ? who[tid] : "unattributed"]++ }
+        /\[Browser SSO\] Request URL host/ { if (tid != "") bare[tid] = ($0 ~ /protocol \/[ ]*$/) }
+        /Creating Error with description: authority must have AAD tenant/ {
+          if (tid != "" && (tid in bare) && bare[tid]) cnt["~bare"]++
+          else cnt[(tid != "" && (tid in who)) ? who[tid] : "unattributed"]++
+        }
         END { for (k in cnt) print k "\t" cnt[k] }' "$f"
     done | /usr/bin/awk -F'\t' '{ s[$1] += $2 } END { for (k in s) print k "\t" s[k] }'
   )
   while IFS=$'\t' read -r who n; do
     [[ -z "$who" ]] && continue
+    if [[ "$who" == "~bare" ]]; then TENANT_BARE=$(( TENANT_BARE + n )); continue; fi
     TENANT_TOTAL=$(( TENANT_TOTAL + n ))
     case "$who" in
       com.ws1.hub.*) TENANT_HUB=$(( TENANT_HUB + n )) ;;
@@ -2994,6 +3128,7 @@ if (( URL_TESTS_ONLY )); then   # --test-url on its own: nothing else runs
   run_redirect_url_tests; exit $?
 fi
 log "Collector v$SCRIPT_VERSION started on $HOST (macOS $OS_VER), console user: ${CONSOLE_USER:-none}"
+network_baseline_gate    # the very first test: no DNS or internet means nothing else is worth running
 run_redirect_url_tests   # the first tests of a full run, shown live
 rurl_continue_prompt
 size_log_window
@@ -3210,6 +3345,8 @@ FLAT="$STAGE/ssoflat.txt"
 plist_flat "$XMLP" "$FLAT_RE" > "$FLAT"
 SSO_PROFILE_BASES=$(sso_prefixes | while IFS= read -r p; do pp="${p%%.ProfileItems*}"; n=$(flat_val "$pp" ProfileDisplayName); [[ -n "$n" ]] && print -r -- "${n%%/V_[0-9]*}"; done | /usr/bin/sort -u)   # the profiles that carry an Extensible SSO payload, without their /V_n suffix
 VAL="$STAGE/validation.txt"; : > "$VAL"; UNRESOLVED_HOSTS=""
+[[ -s "${BASE_Q:-}" ]] && while IFS='|' read -r st nm det; do [[ -z "$st" ]] && continue; vcheck "$st" "$nm" "$det"; done < "$BASE_Q"
+[[ -s "$STAGE/network-baseline.txt" ]] && /bin/cp "$STAGE/network-baseline.txt" "$D6/network-baseline.txt"
 if [[ -s "$RURL_Q" ]]; then   # the Redirect URL tests ran first; their results join the list
   while IFS='|' read -r st nm det; do [[ -z "$st" ]] && continue; vcheck "$st" "$nm" "$det"; done < "$RURL_Q"
 fi
@@ -3291,12 +3428,20 @@ if (( ! PSSO_CFG )); then vcheck SKIP user-registration "no Platform SSO configu
 elif (( REG_NONE )); then vcheck SKIP user-registration "skipped because Platform SSO is not registered on this Mac: without a device registration there is no user to check"
 elif [[ -z "$UST" ]]; then vcheck FAIL user-registration "no user configuration in the state - no user is registered"
 elif [[ "$UST" == *Normal* ]]; then vcheck PASS user-registration "user state = $UST"
-else vcheck FAIL user-registration "user state = $UST (expected POUserStateNormal)"; fi
+else
+  UREV=$(user_reg_evidence)
+  if [[ -n "$UREV" ]]; then vcheck FAIL user-registration "user state = $UST (expected POUserStateNormal), although the state file holds evidence of a finished registration: ${UREV}. Apple documents no meaning for this state value (Data unavailable); the evidence does not show an unregistered user"
+  else vcheck FAIL user-registration "user state = $UST (expected POUserStateNormal)"; fi
+fi
 
 if [[ -z "$EXT_ID" ]] && (( ! PSSO_CFG )); then vcheck SKIP extension-installed "no Platform SSO configuration on this Mac, so no Platform SSO extension is expected"
 elif [[ -z "$EXT_ID" ]]; then vcheck SKIP extension-installed "no extensionIdentifier in the state (payload not applied?)"
 elif /usr/bin/grep -q -F "$EXT_ID" "$D2/pluginkit-all.txt" 2>/dev/null; then vcheck PASS extension-installed "$EXT_ID is registered with pluginkit$( (( EXT_FROM_PAYLOAD )) && print ' (the extension the payload names; nothing is loaded yet)')"
 else vcheck FAIL extension-installed "$EXT_ID is not listed by pluginkit (host app missing or never launched?)$( (( EXT_FROM_PAYLOAD )) && print ' - this is the extension the payload names; nothing is loaded yet')"; fi
+
+if [[ -s "$RURL_QP" ]]; then   # did the admin configure the minimum URL list the vendor requires? (tested at the start, reported here, after registration and the extension are checked)
+  while IFS='|' read -r st nm det; do [[ -z "$st" ]] && continue; vcheck "$st" "$nm" "$det"; done < "$RURL_QP"
+fi
 
 if (( ! PSSO_CFG )); then vcheck SKIP device-keys "no Platform SSO configuration on this Mac, so no device keys are expected"
 elif (( REG_NONE )); then vcheck SKIP device-keys "skipped because Platform SSO is not registered on this Mac, so no device keys exist yet"
@@ -3542,12 +3687,26 @@ log "== quick findings"
       note_quiet "'authority must have AAD tenant' (MSIDErrorDomain -51100) appeared ${TENANT_TOTAL} time(s) in the Microsoft SSO extension log: none for Hub, ${TENANT_SAFARI} for Safari, ${TENANT_OTHER} for other or unattributed requesters. Hub's own requests did not hit this error."
     fi
   fi
+  if (( TENANT_BARE > 0 )); then
+    note_quiet "${TENANT_BARE} request(s) for a bare sign-in URL (no tenant in the path, e.g. https://login.microsoftonline.com/) were ignored by the Microsoft SSO extension ('authority must have AAD tenant', -51100). This is expected: it ignores such a request, and the redirect to the real OAuth2 authorize URL that follows is the one it handles. The script's Safari test opens bare URLs, so these entries are normally its own."
+  fi
   REG_UTC=$(/usr/bin/grep -m1 '"lastEncryptionKeyChange"' "$S" 2>/dev/null | /usr/bin/sed -E 's/.*: "([^"]*)".*/\1/')
   REG_EPOCH=$(/bin/date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$REG_UTC" '+%s' 2>/dev/null)
   HUB_EXT=0
   [[ "$EXT_ID" == *ws1* || "$EXT_ID" == *omnissa* || "$EXT_ID" == *airwatch* ]] && HUB_EXT=1
   if (( ! HUB_EXT && ${hh_bad:-0} > 0 )); then
-    print "    (Hub's PSSO health check evaluates Hub's own SSO extension; this Mac's Platform SSO extension is ${EXT_ID:-not set (the app-sso state holds no registration)}, so 'unhealthy' here is expected and is not a PSSO problem)"
+    hh_before=0; hh_after=0
+    while IFS= read -r hh_l; do
+      [[ "$hh_l" == *"unhealthy:"* ]] || continue
+      hh_u=$(print -r -- "$hh_l" | /usr/bin/sed -E 's/^ *([0-9-]+ [0-9:]+ UTC).*/\1/')
+      hh_e=$(/bin/date -j -u -f '%m-%d-%Y %H:%M:%S UTC' "$hh_u" '+%s' 2>/dev/null)
+      if [[ -n "$hh_e" ]] && (( MDM_SSO_EP > 0 && hh_e < MDM_SSO_EP )); then hh_before=$(( hh_before + 1 )); else hh_after=$(( hh_after + 1 )); fi
+    done <<< "$(hub_health_details "$D5/log-show-hub-health-with-tz.txt")"
+    if (( hh_before > 0 && hh_after == 0 )); then
+      print "    (every 'unhealthy' evaluation above ran before the SSO profile reached this Mac at ${MDM_SSO_UTC}, so its attributes, such as 'SSO Extension Profile Present = false', describe the Mac at that earlier time)"
+    else
+      print "    (this Mac's Platform SSO extension is ${EXT_ID:-not set (the app-sso state holds no registration)}, not Hub's own. Whether Hub's health check is meant to pass on a Mac that uses a different extension is Data unavailable here; read the attributes above)"
+    fi
   fi
   if (( HUB_EXT && ${hh_bad:-0} > 0 && REG_TRUE )) && [[ -n "$REG_EPOCH" ]]; then
     hub_health_vs_registration "$D5/log-show-hub-health-with-tz.txt" "$REG_EPOCH"
