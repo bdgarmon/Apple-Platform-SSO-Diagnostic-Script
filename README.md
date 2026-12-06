@@ -1,16 +1,16 @@
 # pssodiag: a Platform SSO diagnostic tool for macOS
 
-`pssodiagv334.zsh` is a vendor agnostic single-file zsh script that answers one question on a Apple macOS:
+`pssodiagv341.zsh` is an MDM platform agnostic single-file zsh script that answers one question on a Mac:
 
 > **Did Apple Platform SSO (PSSO) registration succeed, and is it working the way it was designed to?**
 
-It gathers the evidence tech support teams would ask you to provide, runs automated checks against that evidence and against the live network path, and packages everything into **one zip file**. The zip starts with a plain-English `RESULT:` line, and the result is also in the zip's file name, so you can tell a good capture from a bad one without opening it.
+It gathers the evidence an engineer or a Tech Support person from Apple, Microsoft, Okta, or Omnissa support would ask for, runs automated checks against that evidence and against the live network path, and packages everything into **one zip file**. The zip starts with a plain-English `RESULT:` line, and the result is also in the zip's file name, so you can tell a good capture from a bad one without opening it.
 
-It was built for troubleshooting PSSO with **Microsoft Entra ID (the Intune Company Portal SSO extension)**, **Omnissa Workspace ONE Hub (the Hub SSO extension, for example with Omnissa Access)** and **Okta Verify**, plus **Kerberos** through Platform SSO or the Kerberos extension. The registration timeline, state, associated-domain, TLS and network checks work with any Redirect-type extension. A few checks are specific to one vendor, and those are marked.
+It was built for troubleshooting PSSO in a variety of configurations and has been tested with  **Microsoft Entra ID (the Intune Company Portal SSO extension)**, **Omnissa Workspace ONE Hub (the Hub SSO extension, for example with Omnissa Access)** and **Okta Verify**, plus **Kerberos** through Platform SSO or the Kerberos extension. The registration timeline, state, associated-domain, TLS and network checks work with any Redirect-type extension. A few checks are specific to one vendor, and those are marked.
 
 A companion troubleshooting guide, built around this script, is on the [After Six Computers blog](https://aftersixcomputers.com/how-to-troubleshoot-apple-platform-sso/).
 
-The current version is **3.3.4**. The version is in the script's file name and on the second line of the script.
+The current version is **3.4.1**. The version is in the script's file name and on the second line of the script.
 
 ---
 
@@ -70,7 +70,7 @@ The checks are automated greps and probes. They are a starting point, **not a ve
 
 ### Granting Full Disk Access
 
-1. Open **System Settings > Privacy & Security > Full Disk Access**. (`sudo ./pssodiagv334.zsh --open-fda-settings` opens the pane for you.)
+1. Open **System Settings > Privacy & Security > Full Disk Access**. (`sudo ./pssodiagv341.zsh --open-fda-settings` opens the pane for you.)
 2. Turn on the terminal app you use (Terminal, iTerm and so on), adding it with **+** if needed.
 3. Quit the terminal app completely (Command-Q) and reopen it. macOS applies the permission only to terminals started afterwards.
 
@@ -80,19 +80,19 @@ The checks are automated greps and probes. They are a starting point, **not a ve
 
 ```bash
 # 1. Make the script executable
-chmod +x ./pssodiagv334.zsh
+chmod +x ./pssodiagv341.zsh
 
 # 2. Optional: syntax check
-zsh -n ./pssodiagv334.zsh && echo OK
+zsh -n ./pssodiagv341.zsh && echo OK
 
 # 3. Optional: show the plan without collecting anything
-sudo ./pssodiagv334.zsh --dry-run
+sudo ./pssodiagv341.zsh --dry-run
 
 # 4. Run it (it asks "Proceed? [y/N]" unless you pass --yes)
-sudo ./pssodiagv334.zsh
+sudo ./pssodiagv341.zsh
 ```
 
-A file downloaded through a browser, including GitHub's download button, arrives **without the executable bit**, which is why step 1 is there. To skip it, run the script through the interpreter instead: `sudo zsh ./pssodiagv334.zsh`. It takes the same options, because the script finds its own path and does not need the bit. A zip keeps the bit inside the archive, so a script unzipped from `pssodiagv334.zip` is already executable. A `git clone` keeps it too, if the file was committed as executable (`git update-index --chmod=+x pssodiagv334.zsh` before the commit).
+A file downloaded through a browser, including GitHub's download button, arrives **without the executable bit**, which is why step 1 is there. To skip it, run the script through the interpreter instead: `sudo zsh ./pssodiagv341.zsh`. It takes the same options, because the script finds its own path and does not need the bit. A zip keeps the bit inside the archive, so a script unzipped from `pssodiagv341.zip` is already executable. A `git clone` keeps it too, if the file was committed as executable (`git update-index --chmod=+x pssodiagv341.zsh` before the commit).
 
 When it finishes it prints the path of the zip, which is written to **the folder the script is in** unless you pass `--output-dir`. The `RESULT:` line, any informational notes and any collection problems are printed underneath.
 
@@ -100,27 +100,27 @@ When it finishes it prints the path of the zip, which is written to **the folder
 
 ```bash
 # Fast run right after a failed registration attempt
-sudo ./pssodiagv334.zsh --tests-only
+sudo ./pssodiagv341.zsh --tests-only
 
 # Run ONLY the Redirect URL network tests (no collection, no zip), for example after a firewall change
-sudo ./pssodiagv334.zsh --test-url
+sudo ./pssodiagv341.zsh --test-url
 
 # ...and also test some URLs of your own
-sudo ./pssodiagv334.zsh --test-url https://login.microsoftonline.com/ https://example-tenant.example.com/
+sudo ./pssodiagv341.zsh --test-url https://login.microsoftonline.com/ https://example-tenant.example.com/
 
 # Also check, with a Safari test, whether specific sites are handed to the SSO extension
-sudo ./pssodiagv334.zsh --tests-only \
+sudo ./pssodiagv341.zsh --tests-only \
   --handoff-url https://login.microsoftonline.com/ \
   --handoff-url https://example-tenant.example.com/
 
 # Kerberos web test against an internal site (runs curl as the logged-in user)
-sudo ./pssodiagv334.zsh --kerberos-url https://intranet.example.com/
+sudo ./pssodiagv341.zsh --kerberos-url https://intranet.example.com/
 
 # Write the zip somewhere else
-sudo ./pssodiagv334.zsh --output-dir /Users/Shared/diag
+sudo ./pssodiagv341.zsh --output-dir /Users/Shared/diag
 
 # Unattended, with a longer log window
-sudo ./pssodiagv334.zsh --yes --log-window 3d
+sudo ./pssodiagv341.zsh --yes --log-window 3d
 ```
 
 ---
@@ -130,14 +130,14 @@ sudo ./pssodiagv334.zsh --yes --log-window 3d
 macOS keeps debug messages for the Platform SSO log subsystem only briefly unless it is asked to persist them. If you can reproduce the problem:
 
 1. **Turn on persistent debug logging.**
-   `sudo ./pssodiagv334.zsh --debug-logging on`
+   `sudo ./pssodiagv341.zsh --debug-logging on`
    It prints the exact `log config` command, asks first, changes the setting for the `com.apple.AppSSO` subsystem only, and exits without collecting anything. (For the Microsoft extension, Microsoft also suggests Company Portal > Settings > *Turn on advanced logging*.)
 2. **Reproduce the problem.**
 3. **Run the script right afterwards.**
-   `sudo ./pssodiagv334.zsh --tests-only`
+   `sudo ./pssodiagv341.zsh --tests-only`
    This skips `sysdiagnose` and the `hubcli` archive and uses a three hour log window, so the evidence reflects the attempt you just made.
 4. **Turn logging back to the default.**
-   `sudo ./pssodiagv334.zsh --debug-logging off`
+   `sudo ./pssodiagv341.zsh --debug-logging off`
 
 The script also reports, in every run, whether AppSSO debug logging is currently persisted (`appsso-debug-logging`), and the DIAGNOSIS section suggests the steps above when a failure would have benefited from it.
 
@@ -145,7 +145,9 @@ The script also reports, in every run, whether AppSSO debug logging is currently
 
 ## The Redirect URL network tests
 
-The first thing the script does on every run, before it collects anything, is test the **Redirect URLs** of the Redirect-type SSO payloads installed on the Mac. A firewall or web filter that blocks one of these URLs, a URL that is missing from the payload or has a typo, or a site that is offline, is among the most common reasons Platform SSO fails, and it takes seconds to see. Each URL and its result are shown on the screen **as it is tested**:
+Before the Redirect URL tests, every full run first checks the **network baseline**: DNS and HTTPS to three well-known hosts (`www.apple.com`, `app-site-association.cdn-apple.com`, `www.microsoft.com`), whether or not any SSO profile is installed. If none of them answers (no DNS, no connection, or a proxy that refuses everything), the script stops with exit code `4` and collects nothing, because every later network test would fail for the same reason. Add `--continue-offline` to collect the local evidence anyway. A TLS or certificate problem still counts as a working network, and if only some hosts fail the run continues and the `network-baseline` check shows a WARN.
+
+Then the script tests the **Redirect URLs** of the Redirect-type SSO payloads installed on the Mac. A firewall or web filter that blocks one of these URLs, a URL that is missing from the payload or has a typo, or a site that is offline, is among the most common reasons Platform SSO fails, and it takes seconds to see. Each URL and its result are shown on the screen **as it is tested**:
 
 ```text
 Testing Microsoft Redirect URLs (the 3 that Microsoft requires)...
@@ -173,9 +175,9 @@ After those, the script tests every **additional** Redirect URL the payload list
 - A required URL that fails, or a required URL missing from the payload, is a **FAIL**. A failing optional or additional URL is a **WARN**. An additional entry that does not resolve and does not look like a typo is **INFO**, because an entry can be a URL prefix that macOS matches and nothing is served there.
 - The tests use the macOS system HTTPS proxy when one is set. With a proxy auto-config (PAC) file they connect directly, and the output says so, because a failure can then mean the Mac needs the PAC's proxy.
 
-**Running them on their own.** `sudo ./pssodiagv334.zsh --test-url` runs only these tests and exits: no collection, no zip, no prompt, and no Full Disk Access needed (it does need `sudo`, to read the installed profiles). Put URLs after it to test those too (at most 10). The exit status is `0` when everything is fine and `1` when a required URL is unreachable or missing, or a URL you listed fails. Use it to re-test after a firewall or profile change.
+**Running them on their own.** `sudo ./pssodiagv341.zsh --test-url` runs only these tests and exits: no collection, no zip, no prompt, and no Full Disk Access needed (it does need `sudo`, to read the installed profiles). Put URLs after it to test those too (at most 10). The exit status is `0` when everything is fine and `1` when a required URL is unreachable or missing, or a URL you listed fails. Use it to re-test after a firewall or profile change.
 
-**In a full run** they come first. If a required URL fails, the script asks `Continue with the full collection? [Y/n]` so you can stop and fix the network first; `--yes` continues without asking. The results are in the bundle as the `redirect-url:*` and `redirect-url-payload:*` checks, the full transcript is `06-validation/redirect-url-tests.txt`, and the DIAGNOSIS explains any failure.
+**In a full run** they come right after the network baseline. If a required URL cannot be reached, the script asks `Continue with the full collection? [Y/n]` so you can stop and fix the network first; `--yes` continues without asking. A URL that the vendor requires but the payload does not list is a configuration finding, not a network failure, so it does not trigger that question. The reachability results are in the bundle as the `redirect-url:*` checks and the minimum-list results as the `redirect-url-payload:*` checks; both are tested at the start, and the `redirect-url-payload:*` results are listed after the registration and extension checks. The full transcript is `06-validation/redirect-url-tests.txt`, the full transcript is `06-validation/redirect-url-tests.txt`, and the DIAGNOSIS explains any failure.
 
 ---
 
@@ -205,6 +207,8 @@ The `Times:` lines at the top of the findings give the zone now, whether the Mac
 | `--skip-sysdiagnose` | Skip the (slow) sysdiagnose step. |
 | `--tests-only` | Fast mode: no sysdiagnose, no `hubcli` archive, and a 3 hour log window unless `--log-window` is given. Use it right after a failed attempt. |
 | `--no-browser-test` | Skip the background Safari navigation tests (the static checks still run). |
+| `--continue-offline` | Carry on when the network baseline (DNS and HTTPS to well-known hosts) fails. Without it the run stops with exit code `4` and collects nothing. |
+| `--allow-concurrent` | Start even when another run of this script is active. Without it a second run stops with exit code `5`, because two runs at once contaminate each other's log slices, Safari test and sysdiagnose. |
 | `--output-dir <path>` | Folder for the finished zip. Default: the folder the script is in. The folder is created if needed and checked for write access before anything is collected. |
 | `--single-zip` | Put everything in **one** zip, as releases before 3.2 did. The default writes a small zip plus a separate `-heavy` zip that holds only the sysdiagnose. |
 | `--light-only` | Write only the small zip. The `sysdiagnose` is not kept, so add `--skip-sysdiagnose` to avoid waiting for a sysdiagnose you will not use. Cannot be combined with `--single-zip`. |
@@ -326,11 +330,12 @@ Every check has a stable name (shown in `code` below), and the raw evidence is i
 
 **Redirect URL network tests** (the first tests of every run; see [above](#the-redirect-url-network-tests))
 - `redirect-url:<vendor>:<url>`: whether each URL is online and reachable, with the reason when it is not. Required URLs FAIL, optional and additional URLs WARN. Apple's two associated-domain servers are tested as vendor `apple` and are required.
-- `redirect-url-payload:<vendor>[:<url>]`: whether the payload lists the URLs the vendor requires. A missing URL FAILs.
+- `network-baseline`: DNS and HTTPS to well-known hosts before anything else. PASS when all answer, WARN when only some do, FAIL (with `--continue-offline`) when none does; without that option the run stops with exit code `4`.
+- `redirect-url-payload:<vendor>[:<url>]`: whether the payload lists the URLs the vendor requires. A missing URL FAILs. Tested at the start, reported after the registration and extension checks.
 - `redirect-url-tests`: recorded when there is no Redirect-type payload to test.
 
 **Registration state**
-- `device-registration`, `user-registration`, `device-keys`, `user-secure-enclave-key`, `sso-token`: registration completed, user state, key presence, token validity. When nothing is registered yet, dependent checks are skipped instead of repeating the failure. On a Mac that has **no Platform SSO configuration at all** (for example one that only uses the Kerberos extension) these checks, and `payload-extension-identity`, are skipped and the result is `KERBEROS-ONLY` or `NO-PSSO`. When the Mac is **clearly not registered at all** (the `app-sso` state was read without error and holds no extension, no device keys and no user), `user-registration` and `device-keys` are reported as SKIP with the reason "skipped because Platform SSO is not registered on this Mac", and `device-registration` stays the one FAIL that says so. A failed state read, a missing exit-code line or any sign of a partial registration (a loaded extension or device keys) never counts as "not registered", so nothing is skipped in those cases.
+- `device-registration`, `user-registration`, `device-keys`, `user-secure-enclave-key`, `sso-token`: registration completed, user state, key presence, token validity. When nothing is registered yet, dependent checks are skipped instead of repeating the failure. On a Mac that has **no Platform SSO configuration at all** (for example one that only uses the Kerberos extension) these checks, and `payload-extension-identity`, are skipped and the result is `KERBEROS-ONLY` or `NO-PSSO`. When the Mac is **clearly not registered at all** (the `app-sso` state was read without error and holds no extension, no device keys and no user), `user-registration` and `device-keys` are reported as SKIP with the reason "skipped because Platform SSO is not registered on this Mac", and `device-registration` stays the one FAIL that says so. When `user-registration` fails with a state other than `POUserStateNormal` but the state file also holds evidence of a finished registration (an SSO token, a user Secure Enclave key, a successful Kerberos ticket import), the FAIL line and the result say so and do not claim the user is unregistered; Apple documents no meaning for the state value, so the script reports it as read. A failed state read, a missing exit-code line or any sign of a partial registration (a loaded extension or device keys) never counts as "not registered", so nothing is skipped in those cases.
 - `extension-installed`, `extension-team`: the extension is registered with `pluginkit`; when macOS reports no team ID (normal before registration completes) the team is taken from the SSO payload. When the state names no extension, these checks, the association checks and the Microsoft sign-in checks use the extension and team that the Platform SSO payload names (only when exactly one payload does), and `extension-team` says so. That is why an unregistered Mac now gets a real answer from the association checks instead of a blank identity.
 - A registration timeline in UTC: prompts shown and answered, device configuration created, registration finished with `success=0/1`.
 
@@ -370,7 +375,8 @@ Every check has a stable name (shown in `code` below), and the raw evidence is i
 - `signin-openid`, `signin-authorize` *(Microsoft extension only)*: whether Microsoft's sign-in endpoint is served over https from the real certificate chain, and whether anything redirects it to a non-https URL, the symptom behind MSAL error `-51116`.
 
 **Functional**
-- `safari-navigation:*`: opens the payload URLs in Safari in the background and checks whether AppSSO handed each one to the extension, naming the extension that received it.
+- `safari-navigation:*`: opens the payload URLs in Safari in the background (the first 10; `safari-navigation-limit` says when more were skipped) and checks whether the Safari process started AppSSO authorization requests, naming the extension that received them. It runs only when Platform SSO is registered. The log masks the URL, so the match is by timing, not by name. For the Microsoft extension the check also reads the extension's own log for the same 15-second window and reports how many requests it saw, how many were bare sign-in URLs with no tenant (the extension ignores those with `-51100`, which is expected: the script opens the bare URL and Safari then follows Microsoft's redirect to the OAuth2 authorize URL, which is the request the extension handles), how many carried the PRT SSO cookie header and how many were answered with a successful SSO response. The evidence is `safari-navigation-N-extension-log.txt`. The check is a WARN, not a PASS, when Safari handed the URL over but the extension log shows no successful SSO response.
+- `safari-navigation-limit`: INFO when the payload lists more than 10 URLs and only the first 10 were opened.
 - `handoff-url:*` (`--handoff-url`): for any URL you name, checks whether the payload covers it (scheme, host and path prefix), what `swcutil` and the AASA say, and whether Safari actually hands it to the extension. With `--no-browser-test` you get a static prediction only.
 
 **Microsoft and Hub together**
@@ -456,6 +462,8 @@ The AASA, identity provider and sign-in probes use `curl` and do not use the sys
 | `1` | Completed with one or more collection problems, or the zip (or the `-heavy` zip) could not be written. |
 | `2` | Usage error, not root, not macOS, or an unusable `--output-dir`. |
 | `3` | The terminal does not have Full Disk Access; nothing was collected. |
+| `4` | The network baseline failed (no DNS or internet connection); nothing was collected. Use `--continue-offline` to override. |
+| `5` | Another run of this script is active (lock file `/private/var/tmp/psso-diag.lock`); nothing was collected. Wait for it, or use `--allow-concurrent`. |
 | `130` | Interrupted (Ctrl-C); the staging folder is cleaned up. |
 
 `--test-url` on its own exits `0` when every URL is fine and `1` when a required URL is unreachable or missing from the payload, or a URL you listed fails. `--debug-logging` exits `0` when it is cancelled or succeeds, and otherwise with the exit status of the `log config` command it ran. Note that the **result** (`REGISTERED`, `NOT-REGISTERED`, and so on) is not an exit code: a Mac that is not registered still produces a successful run.
