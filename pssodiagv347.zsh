@@ -1,5 +1,5 @@
 #!/bin/zsh
-# pssodiagv341.zsh v3.4.1
+# pssodiagv347.zsh v3.4.7
 # Options:
 #   -y, --yes               skip the confirmation prompt
 #   -n, --dry-run           print the plan and exit; collect nothing
@@ -20,7 +20,7 @@
 #       --open-fda-settings open System Settings > Full Disk Access, print the steps, exit
 #   -h, --help
 
-SCRIPT_VERSION="3.4.1"
+SCRIPT_VERSION="3.4.7"
 SCRIPT_PATH=${0:A}
 SCRIPT_DIR=${SCRIPT_PATH:h}
 export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -99,9 +99,10 @@ for u in "${EXTRA_URLS[@]}"; do
   [[ "$u" =~ ^https?://[^[:space:]]+$ ]] || { print -u2 -- "--test-url needs http:// or https:// URLs without spaces: $u"; exit 2; }
 done
 if (( SINGLE_ZIP && LIGHT_ONLY )); then print -u2 -- "--single-zip and --light-only cannot be used together"; exit 2; fi
-if (( SINGLE_ZIP )); then PKG_PLAN="package everything into one .zip"; PKG_NOTE="one zip with everything."
-elif (( LIGHT_ONLY )); then PKG_PLAN="package a small .zip only (the sysdiagnose is not kept)"; PKG_NOTE="this is the small zip; the sysdiagnose was not kept (--light-only)."
-else PKG_PLAN="package a small .zip plus a separate -heavy.zip for the Apple sysdiagnose only"; PKG_NOTE="this is the small zip; the Apple sysdiagnose, when the run made one, is in a separate -heavy zip with the same name (send it only if asked). Everything else, including the Hub archive, is in this zip."; fi
+if (( SINGLE_ZIP )); then PKG_PLAN="package one .zip"; PKG_NOTE="one zip with everything."
+elif (( LIGHT_ONLY )); then PKG_PLAN="package a small .zip (sysdiagnose not kept)"; PKG_NOTE="this is the small zip; the sysdiagnose was not kept (--light-only)."
+elif (( SKIP_SYSDIAG )); then PKG_PLAN="package a small .zip (no sysdiagnose in this run)"; PKG_NOTE="this is the small zip; the Apple sysdiagnose, when the run made one, is in a separate -heavy zip with the same name (send it only if asked). Everything else, including the Hub archive, is in this zip."
+else PKG_PLAN="package a small .zip and a -heavy.zip (sysdiagnose)"; PKG_NOTE="this is the small zip; the Apple sysdiagnose, when the run made one, is in a separate -heavy zip with the same name (send it only if asked). Everything else, including the Hub archive, is in this zip."; fi
 KERB_PLAN=""
 if (( ${#KERBEROS_URLS[@]} > 3 )); then print -u2 -- "--kerberos-url: at most 3 URLs"; exit 2; fi
 for u in "${KERBEROS_URLS[@]}"; do
@@ -252,17 +253,13 @@ PSSO + Hub log collector v$SCRIPT_VERSION
   Full Disk Access     : $(fda_status)
 
 Plan (read-only, except sysdiagnose / hubcli archive):
-  1. Network baseline first (DNS and HTTPS to Apple and Microsoft hosts; the run stops if there is no network, unless --continue-offline), then the Redirect URL network tests, shown live: each vendor's default URLs plus the URLs your payload lists
-  2. sysdiagnose                                   ($( (( SKIP_SYSDIAG )) && print 'SKIPPED' || print 'several minutes; waits if another sysdiagnose is running'))
-  3. app-sso platform -s, app-sso -l, pluginkit    (run as $CONSOLE_USER)
-  4. profiles/MDM evidence for the PSSO payload, plus the MDM command and app install timeline, and a time zone report    (secrets best-effort redacted)
-  5. unified-log slices for PSSO registration attempts + IdP extension logs
-  6. $( (( TESTS_ONLY )) && print 'Hub unified log only (hubcli archive skipped by --tests-only)' || print 'Intelligent Hub logs via hubcli + Hub unified log')
-  7. automated validation tests: state checks, IdP endpoints, associated domains (swcutil, AASA, Apple CDN),
-     time skew, running web-filter/VPN/proxy agents, the Microsoft sign-in endpoint redirect probe, and a
-     background Safari navigation test for each SSO payload URL and each --handoff-url URL
-     (skip the browser part: --no-browser-test)
-     plus Okta, Kerberos, leftover-state and AppSSO debug-logging checks where they apply
+  1. Network baseline, then the Redirect URL tests
+  2. sysdiagnose$( (( SKIP_SYSDIAG )) && print ' (SKIPPED)' || print ' (several minutes)')
+  3. PSSO state (app-sso, pluginkit)
+  4. profiles / MDM evidence, time zone
+  5. unified-log slices (PSSO registration, IdP extension)
+  6. $( (( TESTS_ONLY )) && print 'Hub unified log only (--tests-only)' || print 'Intelligent Hub logs')
+  7. automated validation tests (state, IdP endpoints, associated domains, Safari navigation)
   8. $PKG_PLAN
 "
 [[ -n "$MODE_PLAN" ]] && print -r -- "$MODE_PLAN"
@@ -306,9 +303,16 @@ trap '(( LOCK_OWNED )) && /bin/rm -f "$LOCKFILE"; if (( STAGE_DONE )); then /bin
 trap '(( LOCK_OWNED )) && /bin/rm -f "$LOCKFILE"; /bin/rm -rf "$STAGE"; exit 130' INT TERM
 
 CLOG="$WORK/collector.log"
-log()     { print -r -- "[$(/bin/date -u '+%m-%d-%Y %H:%M:%S UTC')] $*" | /usr/bin/tee -a "$CLOG"; }
+log_file() { print -r -- "[$(/bin/date -u '+%m-%d-%Y %H:%M:%S UTC')] $*" >> "$CLOG"; }   # collector.log only, nothing on the console
+log() {   # collector.log keeps every line in full; the console shows only the step headings (and problems), without the time, not the files and checks inside a step
+  local ts="[$(/bin/date -u '+%m-%d-%Y %H:%M:%S UTC')]" line="$*"
+  print -r -- "$ts $line" >> "$CLOG"
+  case "$line" in
+    "== "*|"PROBLEM: "*|"Collector v"*|"  another sysdiagnose is already running"*|"network baseline FAILED"*) print -r -- "$line" ;;
+  esac
+}
 problem() { PROBLEMS+=("$*"); log "PROBLEM: $*"; }
-note()    { NOTES+=("$*");    log "NOTE: $*"; }
+note()    { NOTES+=("$*");    log_file "NOTE: $*"; }   # notes are listed at the end of the run and in the findings file
 note_quiet() { NOTES+=("$*"); print -r -- "[$(/bin/date -u '+%m-%d-%Y %H:%M:%S UTC')] NOTE: $*" >> "$CLOG"; }   # for use inside the findings block
 
 # capture <outfile> <command...>  - run as root, keep stdout+stderr+exit code
@@ -1632,6 +1636,67 @@ handoff_urls() {   # --handoff-url: static checks (payload prefix, swcutil, AASA
   done
 }
 
+# ---- v3.4.2: Setup Assistant evidence (three checks) ----
+check_domain_approval_lag() {   # swcutil "Last Checked" of the extension's approved domains, measured from the SSO profile's arrival (needs D6 EXT_ID TEAM_ID MDM_SSO_EP MDM_SSO_UTC PSSO_CFG)
+  local mine dom lc ep lag n=0 lo="" hi="" lo_t hi_t lag_t
+  if (( ! PSSO_CFG )); then vcheck SKIP domain-approval-lag "no Platform SSO configuration on this Mac"; return; fi
+  if [[ ! -s "$D6/swcutil-show.txt" ]] || ! /usr/bin/grep -q 'exit code: 0' "$D6/swcutil-show.txt"; then vcheck SKIP domain-approval-lag "swcutil output is not available"; return; fi
+  if (( ! MDM_SSO_EP )); then vcheck INFO domain-approval-lag "Data unavailable: the time the SSO profile reached the Mac is not in the log slice, so the approval lag cannot be measured"; return; fi
+  mine=$(swc_authsrv_rows "$D6/swcutil-show.txt" | /usr/bin/awk -F'|' -v ext="$EXT_ID" -v team="$TEAM_ID" '$3=="approved" { k=index($2,"."); t=substr($2,1,k-1); b=substr($2,k+1); if ((team=="" || t==team) && (ext==b || index(ext, b ".")==1)) print $1 "|" $4 }')
+  while IFS='|' read -r dom lc; do
+    [[ -z "$dom" ]] && continue
+    ep=$(to_epoch_tz "$(print -r -- "$lc" | /usr/bin/sed -E 's/ ([+-][0-9]{4})$/\1/')"); [[ -n "$ep" ]] || continue
+    lag=$(( ep - MDM_SSO_EP )); n=$(( n + 1 ))
+    if [[ -z "$lo" ]] || (( lag < lo )); then lo=$lag; fi
+    if [[ -z "$hi" ]] || (( lag > hi )); then hi=$lag; fi
+  done <<< "$mine"
+  if (( n == 0 )); then vcheck INFO domain-approval-lag "swcutil lists no approved authsrv entry for this extension (domain-association shows each domain)"; return; fi
+  if (( lo < 0 )); then lo_t="$(fmt_dur $(( -lo ))) before"; else lo_t="$(fmt_dur "$lo") after"; fi
+  if (( hi < 0 )); then hi_t="$(fmt_dur $(( -hi ))) before"; else hi_t="$(fmt_dur "$hi") after"; fi
+  if (( lo == hi )); then lag_t="was ${lo_t}"; else lag_t="ranges from ${lo_t} to ${hi_t}"; fi
+  vcheck INFO domain-approval-lag "swcutil's Last Checked time for the ${n} approved domain(s) of this extension ${lag_t} the SSO profile reached the Mac (${MDM_SSO_UTC:-time unknown}). Last Checked is the most recent check, so approval itself may have come earlier; Apple documents no approval time (Data unavailable). If url-validation-removed is WARN, compare the two."
+}
+
+check_url_validation() {   # unified-log messages that say macOS removed the extension's URLs from the SSO configuration (needs D4 D6 PSSO_CFG LOG_WINDOW)
+  local f="$D4/log-show-psso-all.txt" ev="$D6/url-validation-evidence.txt" nrem nmiss ntok first last
+  if (( ! PSSO_CFG )); then vcheck SKIP url-validation-removed "no Platform SSO configuration on this Mac"; return; fi
+  if [[ ! -s "$f" ]]; then vcheck SKIP url-validation-removed "the unified-log slice (log-show-psso-all.txt) is missing or empty"; return; fi
+  nrem=$(/usr/bin/grep -c 'validation removed URL' "$f"); nmiss=$(/usr/bin/grep -c 'SSO Extension missing in configuration changed' "$f"); ntok=$(/usr/bin/grep -c 'Token endpoint URL is not approved profile URL' "$f")
+  /usr/bin/grep -E 'validation removed URL|SSO Extension missing in configuration changed|Token endpoint URL is not approved profile URL' "$f" | /usr/bin/head -80 > "$ev"
+  if (( nrem + nmiss > 0 )); then
+    first=$(/usr/bin/grep -E 'validation removed URL|SSO Extension missing in configuration changed' "$f" | /usr/bin/awk 'NR==1 { print $1 " " substr($2,1,8) }')
+    last=$(/usr/bin/grep -E 'validation removed URL|SSO Extension missing in configuration changed' "$f" | /usr/bin/awk 'END { print $1 " " substr($2,1,8) }')
+    vcheck WARN url-validation-removed "the log says macOS removed the extension's URL(s) from the SSO configuration ${nrem} time(s) because it found no approved associated domain for the extension, and reported 'SSO Extension missing in configuration changed' ${nmiss} time(s); first ${first}, last ${last} (device clock; see timezone-change). Whether this stopped a registration is Data unavailable: Apple does not document these messages. 'Token endpoint URL is not approved profile URL' was logged ${ntok} time(s) (it also appears during a normal first registration). Evidence: url-validation-evidence.txt; compare domain-approval-lag"
+  else
+    vcheck PASS url-validation-removed "no URL-removal or missing-extension messages in the ${LOG_WINDOW} log slice ('Token endpoint URL is not approved profile URL' was logged ${ntok} time(s), as it is during a normal first registration)"
+  fi
+}
+
+check_setup_assistant_ext_logs() {   # do the extension's own file logs reach back to the start of Setup Assistant's Platform SSO activity? (needs D4 EXT_ID PSSO_CFG)
+  local tl="$D4/log-show-registration-timeline-with-tz.txt" sa_ts sa_ep f base t ep first_ep=0 sa_n gap
+  local -a files
+  if (( ! PSSO_CFG )); then vcheck SKIP setup-assistant-ext-logs "no Platform SSO configuration on this Mac"; return; fi
+  if [[ "$EXT_ID" != com.microsoft.CompanyPortalMac* ]]; then vcheck SKIP setup-assistant-ext-logs "checked only for the Microsoft extension, whose file logs the script collects"; return; fi
+  sa_ts=$([[ -s "$tl" ]] && /usr/bin/grep -m1 -E 'Setup Assistant.*(PlatformSSODeviceRegistration|PlatformSSOUserRegistration|PlatformSSOPreMDMDeviceRegistration)' "$tl" | /usr/bin/sed -E 's/^([0-9-]+ [0-9:]+)\.[0-9]+([+-][0-9]{4}) .*/\1\2/')
+  sa_ep=$(to_epoch_tz "$sa_ts")
+  if [[ -z "$sa_ep" ]]; then vcheck SKIP setup-assistant-ext-logs "no Setup Assistant Platform SSO activity in the ${LOG_WINDOW} registration slice"; return; fi
+  sa_n=$(/usr/bin/find "$D4/idp-extension-files/setup-assistant" -type f 2>/dev/null | /usr/bin/wc -l | /usr/bin/tr -d ' ')
+  files=( "$D4"/idp-extension-files/**/SSOExtension*.log(N) )
+  for f in "${files[@]}"; do
+    base="${f:t}"; t="${base#SSOExtension }"; t="${t%.log}"
+    ep=$(/bin/date -j -u -f '%Y-%m-%d--%H-%M-%S' "${t:0:20}" '+%s' 2>/dev/null); [[ -n "$ep" ]] || continue
+    if (( first_ep == 0 || ep < first_ep )); then first_ep=$ep; fi
+  done
+  if (( sa_n > 0 )); then vcheck PASS setup-assistant-ext-logs "Setup Assistant's own container held ${sa_n} extension log file(s); they are under 04-psso-registration-logs/idp-extension-files/setup-assistant"; return; fi
+  if (( first_ep == 0 )); then vcheck INFO setup-assistant-ext-logs "no extension file logs were collected, so the extension's own detail for Setup Assistant (first Platform SSO activity $(stamp_utc "$sa_ts")) is Data unavailable; its error lines may still be in log-show-psso-all.txt (search 'CocoaLumberjack')"; return; fi
+  if (( first_ep > sa_ep )); then
+    gap=$(fmt_dur $(( first_ep - sa_ep )))
+    vcheck INFO setup-assistant-ext-logs "the extension's file logs start at $(TZ=UTC /bin/date -r "$first_ep" '+%m-%d-%Y %H:%M:%S UTC'), ${gap} after Setup Assistant's Platform SSO activity began ($(stamp_utc "$sa_ts")); the extension's own detail for that period is Data unavailable. Its error-level lines for it are still in log-show-psso-all.txt (search 'CocoaLumberjack'). No log files were collected from Setup Assistant's container"
+  else
+    vcheck PASS setup-assistant-ext-logs "the extension's file logs start at $(TZ=UTC /bin/date -r "$first_ep" '+%m-%d-%Y %H:%M:%S UTC'), at or before Setup Assistant's Platform SSO activity ($(stamp_utc "$sa_ts"))"
+  fi
+}
+
 # ---- v2.8: what is in the network path, and does the Microsoft sign-in endpoint redirect to http:// ----
 NET_AGENT_PATTERN='Netskope|stAgentSvc|nsAuxiliarySvc|Zscaler|GlobalProtect|PanGPS|falcon|crowdstrike|CrowdStrike|wdav|Microsoft Defender|mdatp|Cisco Secure Client|vpnagentd|acumbrellaagent|Forcepoint|CloudflareWARP|Cloudflare WARP|iboss'
 
@@ -2335,9 +2400,18 @@ RURL_TABLE=""; RURL_Q=""; RURL_QP=""; RURL_EV=""
 RURL_CFG_MISSING=0; RURL_REQ_FAILED=0; RURL_ANY_FAIL=0; RURL_N_TESTED=0; RURL_N_OK=0; RURL_VENDOR_RAN=0; RURL_ASKED_RAN=0
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then C_OK=$'\e[32m'; C_BAD=$'\e[31m'; C_WARN=$'\e[33m'; C_OFF=$'\e[0m'; else C_OK=""; C_BAD=""; C_WARN=""; C_OFF=""; fi
 
-rurl_say() {   # rurl_say <plain text> [colored text]: the terminal gets the colored text, the evidence file the plain text
-  print -r -- "${2:-$1}"
+rurl_file() {   # evidence file only
   [[ -n "$RURL_EV" ]] && print -r -- "$1" >> "$RURL_EV"
+  return 0
+}
+rurl_say() {   # rurl_say <plain text> [colored text]: the evidence file gets the plain text; the terminal gets the colored text, or only the step of a plain one
+  local t="$1"
+  [[ -n "$RURL_EV" ]] && print -r -- "$1" >> "$RURL_EV"
+  if [[ -n "$2" ]]; then print -r -- "$2"; return 0; fi
+  case "$t" in
+    Testing\ *|Summary:*) print ""; t=$(print -r -- "$t" | /usr/bin/sed -E 's/ \([^)]*\)//g; s/\.\.\.$//'); print -r -- "$t" ;;
+    Some\ URLs*|At\ least\ one*|Every\ URL*) t=$(print -r -- "$t" | /usr/bin/sed -E 's/ \([^)]*\)//g; s/\.\.\.$//'); print -r -- "$t" ;;
+  esac   # every other line (blank lines, notes, hints, the proxy line) is in the evidence file only
   return 0
 }
 rurl_q() {   # a result for the validation list (STATUS|name|detail); the minimum-URL-list results wait in their own queue until the registration checks are done
@@ -2478,8 +2552,9 @@ rurl_extras() {   # rurl_extras <payload urls> <known urls> -> payload urls that
 
 rurl_test_extras() {   # rurl_test_extras <slug> <label> <extras> <known urls for typo hints> [note for urls of another vendor]
   local slug="$1" label="$2" extras="$3" known="$4" u hint
-  rurl_say ""; rurl_say "Testing additional ${label} Redirect URLs found in your payload..."
-  if [[ -z "$extras" ]]; then rurl_say "  (none: your payload lists only the URLs above)"; return 0; fi
+  rurl_file ""; rurl_file "Testing additional ${label} Redirect URLs found in your payload..."
+  if [[ -z "$extras" ]]; then rurl_file "  (none: your payload lists only the URLs above)"; return 0; fi
+  print ""; print -r -- "Testing additional ${label} Redirect URLs"
   while IFS= read -r u; do
     [[ -z "$u" ]] && continue
     rurl_probe_line "$u"
@@ -2502,15 +2577,15 @@ rurl_test_microsoft() {
   known=$( { for u in "${RURL_MS_REQUIRED[@]}" "${RURL_MS_OPTIONAL[@]}"; do print -r -- "$u"; done; } )
   rurl_say ""; rurl_say "Testing Microsoft Redirect URLs (the 3 that Microsoft requires)..."
   for u in "${RURL_MS_REQUIRED[@]}"; do rurl_probe_line "$u"; rurl_flag required microsoft "$u" "required by Microsoft"; done
-  rurl_say ""; rurl_say "Checking Microsoft's optional sovereign-cloud URLs (tested only when your payload includes them)..."
+  rurl_file ""; rurl_file "Checking Microsoft's optional sovereign-cloud URLs (tested only when your payload includes them)..."
   for u in "${RURL_MS_OPTIONAL[@]}"; do
     if rurl_in_list "$u" "$pay"; then rurl_probe_line "$u"; rurl_flag optional microsoft "$u" "optional Microsoft URL that your payload includes"
-    else printf '  %-48s %s\n' "$u" "not in your payload (optional) - not tested"; [[ -n "$RURL_EV" ]] && printf '  %-48s %s\n' "$u" "not in your payload (optional) - not tested" >> "$RURL_EV"; fi
+    else [[ -n "$RURL_EV" ]] && printf '  %-48s %s\n' "$u" "not in your payload (optional) - not tested" >> "$RURL_EV"; fi
   done
-  rurl_say ""; rurl_say "Checking that your payload includes the 3 URLs Microsoft requires..."
+  rurl_file ""; rurl_file "Checking that your payload includes the 3 URLs Microsoft requires..."
   for u in "${RURL_MS_REQUIRED[@]}"; do
     if rurl_in_list "$u" "$pay"; then
-      printf '  %-48s %s\n' "$u" "${C_OK}included in your payload${C_OFF}"; [[ -n "$RURL_EV" ]] && printf '  %-48s %s\n' "$u" "included in your payload" >> "$RURL_EV"
+      [[ -n "$RURL_EV" ]] && printf '  %-48s %s\n' "$u" "included in your payload" >> "$RURL_EV"
     else
       printf '  %-48s %s\n' "$u" "${C_BAD}MISSING from your payload - Microsoft requires it; add it to the URLs list${C_OFF}"; [[ -n "$RURL_EV" ]] && printf '  %-48s %s\n' "$u" "MISSING from your payload - Microsoft requires it; add it to the URLs list" >> "$RURL_EV"
       missing+="$u "; rurl_q FAIL "redirect-url-payload:microsoft:${u}" "Microsoft requires ${u} in the payload's URLs and it is missing - add it"; RURL_CFG_MISSING=1; RURL_ANY_FAIL=1
@@ -2542,12 +2617,12 @@ rurl_test_okta() {
       if [[ "$opath" == /device-access/api/v1/nonce && "$auth" != *SecureEnclave* ]]; then rurl_flag optional okta "$u" "Okta nonce URL (required for Secure Enclave)"
       else rurl_flag required okta "$u" "required by Okta"; fi
     done
-    rurl_say ""; rurl_say "Checking that your payload includes the 3 URLs Okta documents for ${org}..."
+    rurl_file ""; rurl_file "Checking that your payload includes the 3 URLs Okta documents for ${org}..."
     missing=""
     for opath in "${RURL_OKTA_PATHS[@]}"; do
       u="https://${org}${opath}"
       if rurl_in_list "$u" "$pay"; then
-        printf '  %-60s %s\n' "$u" "${C_OK}included in your payload${C_OFF}"; [[ -n "$RURL_EV" ]] && printf '  %-60s %s\n' "$u" "included in your payload" >> "$RURL_EV"
+        [[ -n "$RURL_EV" ]] && printf '  %-60s %s\n' "$u" "included in your payload" >> "$RURL_EV"
       else
         printf '  %-60s %s\n' "$u" "${C_BAD}MISSING from your payload - Okta documents it; add it to the URLs list${C_OFF}"; [[ -n "$RURL_EV" ]] && printf '  %-60s %s\n' "$u" "MISSING from your payload - Okta documents it; add it to the URLs list" >> "$RURL_EV"
         missing+="$u "
@@ -2578,9 +2653,9 @@ rurl_test_hub() {
     u="https://${t}${RURL_HUB_PATH}"
     rurl_say ""; rurl_say "Testing Omnissa Hub Redirect URL for your Access tenant ${t} (read from your payload)..."
     rurl_probe_line "$u"; rurl_flag required omnissa "$u" "required by Omnissa Hub"
-    rurl_say ""; rurl_say "Checking that your payload includes the Hub URL Omnissa documents (https://AccessTenantFQDN/mpsso)..."
+    rurl_file ""; rurl_file "Checking that your payload includes the Hub URL Omnissa documents (https://AccessTenantFQDN/mpsso)..."
     if rurl_in_list "$u" "$pay"; then
-      printf '  %-60s %s\n' "$u" "${C_OK}included in your payload${C_OFF}"; [[ -n "$RURL_EV" ]] && printf '  %-60s %s\n' "$u" "included in your payload" >> "$RURL_EV"
+      [[ -n "$RURL_EV" ]] && printf '  %-60s %s\n' "$u" "included in your payload" >> "$RURL_EV"
       rurl_q PASS "redirect-url-payload:omnissa:${t}" "https://${t}/mpsso is in the payload"
     else
       printf '  %-60s %s\n' "$u" "${C_BAD}MISSING from your payload - Omnissa documents it; add it to the URLs list${C_OFF}"; [[ -n "$RURL_EV" ]] && printf '  %-60s %s\n' "$u" "MISSING from your payload - Omnissa documents it; add it to the URLs list" >> "$RURL_EV"
@@ -2632,7 +2707,7 @@ run_redirect_url_tests() {   # needs STAGE; EXTRA_URLS optional. Returns 1 when 
   RURL_CFG_MISSING=0; RURL_REQ_FAILED=0; RURL_ANY_FAIL=0; RURL_N_TESTED=0; RURL_N_OK=0; RURL_VENDOR_RAN=0; RURL_ASKED_RAN=0
   rurl_say ""
   rurl_say "================================================================================"
-  rurl_say "Redirect URL network tests - run first; each URL and its result appear as it is tested"
+  print ""; rurl_say "Redirect URL network tests - run first; each URL and its result appear as it is tested" "Redirect URL network tests"
   rurl_say "================================================================================"
   rurl_proxy_setup
   rurl_say "Proxy: ${RURL_PROXY_NOTE}"
@@ -2682,8 +2757,7 @@ network_baseline_gate() {   # DNS and HTTPS to well-known hosts, before anything
   BASE_Q="$STAGE/network-baseline-queue.txt"; : > "$BASE_Q"; : > "$ev"
   rurl_proxy_setup
   print ""
-  print "Network baseline - DNS and HTTPS to well-known hosts, before anything else"
-  print "Proxy: ${RURL_PROXY_NOTE}"
+  print "Network baseline"
   print -r -- "Network baseline - DNS and HTTPS to well-known hosts. Proxy: ${RURL_PROXY_NOTE}" >> "$ev"
   for u in "${BASELINE_URLS[@]}"; do
     printf '  %-48s ' "$u"
@@ -3127,7 +3201,7 @@ if (( URL_TESTS_ONLY )); then   # --test-url on its own: nothing else runs
   (( DRY_RUN )) && { print "Dry run only - --test-url would read the installed profiles and test each Redirect URL (plus the ${#EXTRA_URLS[@]} you listed). Nothing was tested."; exit 0; }
   run_redirect_url_tests; exit $?
 fi
-log "Collector v$SCRIPT_VERSION started on $HOST (macOS $OS_VER), console user: ${CONSOLE_USER:-none}"
+log_file "Collector v$SCRIPT_VERSION started on $HOST (macOS $OS_VER), console user: ${CONSOLE_USER:-none}"
 network_baseline_gate    # the very first test: no DNS or internet means nothing else is worth running
 run_redirect_url_tests   # the first tests of a full run, shown live
 rurl_continue_prompt
@@ -3136,6 +3210,7 @@ size_log_window
 # =============================================================================
 # 00 - system context
 # =============================================================================
+print ""
 log "== 00 system context"
 capture "$D0/sw_vers.txt"          /usr/bin/sw_vers
 capture "$D0/uname.txt"            /usr/bin/uname -a
@@ -3177,7 +3252,7 @@ else
   log "  sysdiagnose exit code: $SD_RC (attempts: $SD_TRIES)"
   SD_OUT=$(/usr/bin/find "$D1" -maxdepth 1 -name 'sysdiagnose_*' 2>/dev/null | /usr/bin/head -1)
   if [[ -n "$SD_OUT" ]]; then
-    log "  sysdiagnose output: ${SD_OUT:t} ($(/usr/bin/du -sh "$SD_OUT" | /usr/bin/awk '{print $1}'))"
+    log_file "  sysdiagnose output: ${SD_OUT:t} ($(/usr/bin/du -sh "$SD_OUT" | /usr/bin/awk '{print $1}'))"
   else
     problem "sysdiagnose produced no archive (see 01-sysdiagnose/00-how-this-sysdiagnose-was-captured.txt)"
   fi
@@ -3193,7 +3268,7 @@ log "== 02 PSSO state / extension checks (as ${CONSOLE_USER:-none})"
 capture_user "$D2/app-sso-platform-state.txt"  app-sso platform -s
 redact_appsso "$D2/app-sso-platform-state.txt"
 flag_cli_errors "$D2/app-sso-platform-state.txt" "app-sso platform -s"
-log "  app-sso state output: device keys/certificate redacted"
+log_file "  app-sso state output: device keys/certificate redacted"
 capture_user "$D2/app-sso-listrealms.txt"      app-sso -l
 flag_cli_errors "$D2/app-sso-listrealms.txt" "app-sso -l"
 capture_user "$D2/app-sso-help.txt"            app-sso --help
@@ -3203,7 +3278,7 @@ capture_user "$D2/pluginkit-auth-service-extension.txt" \
 capture "$D2/local-accounts-list.txt" /usr/bin/dscl . -list /Users UniqueID
 capture_user "$D2/pluginkit-sso-related.txt" \
              /bin/zsh -c 'pluginkit -m | grep -iE "ssoextension|PlatformSSO|AppSSO"'
-log "  (pluginkit filters: rc=1 with no output lines = no match)"
+log_file "  (pluginkit filters: rc=1 with no output lines = no match)"
 if [[ -n "$CONSOLE_USER" ]]; then
   capture "$D2/local-account-dscl.txt" /usr/bin/dscl . -read "/Users/$CONSOLE_USER" RecordName UniqueID NFSHomeDirectory
   capture "$D2/local-account-id.txt"   /usr/bin/id "$CONSOLE_USER"
@@ -3222,7 +3297,7 @@ capture "$D3/profiles-show-all-xml.txt"        /usr/bin/profiles show -all -outp
 capture "$D3/configurationprofiles-dir-listing.txt" \
         /bin/zsh -c 'find /var/db/ConfigurationProfiles -maxdepth 2 -exec ls -ldeO {} +; true'   # macOS protects the Store folder, so find prints "Operation not permitted" for it and exits 1; that is normal
 for f in "$D3"/profiles-*.txt(N); do redact_file "$f"; done
-log "  profiles output passed through secret redactor"
+log_file "  profiles output passed through secret redactor"
 {
   print "# PSSO-related lines (+context) from redacted 'profiles show -all'"
   /usr/bin/grep -n -i -B2 -A25 -E 'com\.apple\.extensiblesso|PlatformSSO|TokenToUserMapping|ExtensionIdentifier' \
@@ -3266,7 +3341,7 @@ capture "$D4/log-show-appsso-PODiagnostics.txt" \
 capture "$D4/log-show-registration-timeline-with-tz.txt" \
         /usr/bin/log show --info --debug --style default --last "$MDM_LOG_WINDOW" --predicate "$PRED_TL"
 for f in "$D3/log-show-mdm-profile-install.txt" "$D3/log-show-mdm-commands.txt" "$D4"/log-show-*.txt(N); do redact_log_secrets "$f"; done
-log "  OAuth code/token URL parameters in log slices redacted"
+log_file "  OAuth code/token URL parameters in log slices redacted"
 {
   print "# PSSO payload settings as logged by AppSSO (the 'profiles' command does not show these settings)."
   print "# Form A: multi-line block (SOConfigurationHost) - first 2 occurrences"
@@ -3291,7 +3366,7 @@ redact_file "$D4/psso-config-seen-by-appsso.txt"
   /usr/bin/grep -E 'userName|loginUserName|login_hint|preferred_username|activatePlatformSSOForUser|platformSSOEnabledForUsername|Platform SSO not configured for user|Activate for user|verifyPasswordLogin|beginUserRegistration|savePendingSSOTokens|configuration for user|no device configuration' \
       "$D4/log-show-psso-all.txt" | /usr/bin/grep -vE '^[[:space:]]*UserName = '
 } > "$D4/username-trace.txt" 2>&1
-log "  username-trace.txt written"
+log_file "  username-trace.txt written"
 
 # IdP-extension log files (paths from Microsoft/community docs; harmless if absent)
 copy_if_exists "/Library/Logs/Microsoft/Intune" "$D4/idp-extension-files"
@@ -3299,6 +3374,9 @@ if [[ -n "$USER_HOME" ]]; then
   copy_if_exists "$USER_HOME/Library/Logs/Microsoft/Intune" "$D4/idp-extension-files/user"
   copy_if_exists "$USER_HOME/Library/Containers/com.microsoft.CompanyPortalMac.ssoextension/Data/Library/Caches/Logs/Microsoft/SSOExtension" "$D4/idp-extension-files"
 fi
+# Setup Assistant runs the extension as _mbsetupuser; its container may still exist after setup (best effort; harmless if absent)
+SA_HOME=$(/usr/bin/dscl . -read /Users/_mbsetupuser NFSHomeDirectory 2>/dev/null | /usr/bin/awk '{print $2}'); SA_HOME="${SA_HOME:-/var/setup}"
+copy_if_exists "$SA_HOME/Library/Containers/com.microsoft.CompanyPortalMac.ssoextension/Data/Library/Caches/Logs/Microsoft/SSOExtension" "$D4/idp-extension-files/setup-assistant"
 okta_logs_collect
 
 # =============================================================================
@@ -3333,7 +3411,7 @@ PRED_HUBCMD='process == "hubd" AND (eventMessage CONTAINS "Install Profile Comma
 capture "$D5/log-show-hub-commands.txt" \
         /usr/bin/log show --info --debug --style default --last "$MDM_LOG_WINDOW" --predicate "$PRED_HUBCMD"
 for f in "$D5"/log-show-*.txt(N); do redact_log_secrets "$f"; done
-log "  OAuth code/token URL parameters in Hub log slices redacted (hubcli archive + sysdiagnose are NOT redacted)"
+log_file "  OAuth code/token URL parameters in Hub log slices redacted (hubcli archive + sysdiagnose are NOT redacted)"
 
 # =============================================================================
 # 06 - automated validation tests (no user action needed)
@@ -3516,6 +3594,9 @@ else vcheck SKIP apple-cdn-tls "Apple's AASA servers matter only for Platform SS
 check_idp_endpoints
 while IFS= read -r h; do [[ -n "$h" ]] && check_host "$h"; done <<< "$HOSTS"
 check_association_pairs
+check_domain_approval_lag
+check_url_validation
+check_setup_assistant_ext_logs
 check_network_agents
 check_signin_endpoint
 check_setup_assistant_keys
