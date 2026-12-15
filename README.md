@@ -1,16 +1,18 @@
 # pssodiag: a Platform SSO diagnostic tool for macOS
 
-`pssodiagv341.zsh` is an MDM platform agnostic single-file zsh script that answers one question on a Mac:
+`pssodiagv362.zsh` is a single-file zsh script that answers one question on a Mac:
 
 > **Did Apple Platform SSO (PSSO) registration succeed, and is it working the way it was designed to?**
 
-It gathers the evidence an engineer or a Tech Support person from Apple, Microsoft, Okta, or Omnissa support would ask for, runs automated checks against that evidence and against the live network path, and packages everything into **one zip file**. The zip starts with a plain-English `RESULT:` line, and the result is also in the zip's file name, so you can tell a good capture from a bad one without opening it.
+It gathers the evidence an engineer or Apple, Microsoft, Okta or Omnissa support would ask for, runs automated checks against that evidence and against the live network path, and packages everything into **one zip file**. The zip starts with a plain-English `RESULT:` line, and the result is also in the zip's file name, so you can tell a good capture from a bad one without opening it.
 
-It was built for troubleshooting PSSO in a variety of configurations and has been tested with  **Microsoft Entra ID (the Intune Company Portal SSO extension)**, **Omnissa Workspace ONE Hub (the Hub SSO extension, for example with Omnissa Access)** and **Okta Verify**, plus **Kerberos** through Platform SSO or the Kerberos extension. The registration timeline, state, associated-domain, TLS and network checks work with any Redirect-type extension. A few checks are specific to one vendor, and those are marked.
+It was built for troubleshooting PSSO with **Microsoft Entra ID (the Intune Company Portal SSO extension)**, **Omnissa Workspace ONE Hub (the Hub SSO extension, for example with Omnissa Access)** and **Okta Verify**, plus **Kerberos** through Platform SSO or the Kerberos extension. The registration timeline, state, associated-domain, TLS and network checks work with any Redirect-type extension. A few checks are specific to one vendor, and those are marked.
 
 A companion troubleshooting guide, built around this script, is on the [After Six Computers blog](https://aftersixcomputers.com/how-to-troubleshoot-apple-platform-sso/).
 
-The current version is **3.4.1**. The version is in the script's file name and on the second line of the script.
+The current version is **3.6.2**. The version is in the script's file name and on the second line of the script.
+
+While it runs, the terminal shows only the step being run: one heading per section (`== 02 PSSO state ...`), any problem, and the Redirect URL tests (each URL with its result; the lines for URLs not in the payload and for URLs that are included are only in the evidence file). The files collected, each check's status and name, and every explanation are not printed; they are in `collector.log`, `06-validation` and the findings file inside the zip, and the finish prints the result and the checks that need attention.
 
 ---
 
@@ -70,7 +72,7 @@ The checks are automated greps and probes. They are a starting point, **not a ve
 
 ### Granting Full Disk Access
 
-1. Open **System Settings > Privacy & Security > Full Disk Access**. (`sudo ./pssodiagv341.zsh --open-fda-settings` opens the pane for you.)
+1. Open **System Settings > Privacy & Security > Full Disk Access**. (`sudo ./pssodiagv362.zsh --open-fda-settings` opens the pane for you.)
 2. Turn on the terminal app you use (Terminal, iTerm and so on), adding it with **+** if needed.
 3. Quit the terminal app completely (Command-Q) and reopen it. macOS applies the permission only to terminals started afterwards.
 
@@ -80,19 +82,19 @@ The checks are automated greps and probes. They are a starting point, **not a ve
 
 ```bash
 # 1. Make the script executable
-chmod +x ./pssodiagv341.zsh
+chmod +x ./pssodiagv362.zsh
 
 # 2. Optional: syntax check
-zsh -n ./pssodiagv341.zsh && echo OK
+zsh -n ./pssodiagv362.zsh && echo OK
 
 # 3. Optional: show the plan without collecting anything
-sudo ./pssodiagv341.zsh --dry-run
+sudo ./pssodiagv362.zsh --dry-run
 
 # 4. Run it (it asks "Proceed? [y/N]" unless you pass --yes)
-sudo ./pssodiagv341.zsh
+sudo ./pssodiagv362.zsh
 ```
 
-A file downloaded through a browser, including GitHub's download button, arrives **without the executable bit**, which is why step 1 is there. To skip it, run the script through the interpreter instead: `sudo zsh ./pssodiagv341.zsh`. It takes the same options, because the script finds its own path and does not need the bit. A zip keeps the bit inside the archive, so a script unzipped from `pssodiagv341.zip` is already executable. A `git clone` keeps it too, if the file was committed as executable (`git update-index --chmod=+x pssodiagv341.zsh` before the commit).
+A file downloaded through a browser, including GitHub's download button, arrives **without the executable bit**, which is why step 1 is there. To skip it, run the script through the interpreter instead: `sudo zsh ./pssodiagv362.zsh`. It takes the same options, because the script finds its own path and does not need the bit. A zip keeps the bit inside the archive, so a script unzipped from `pssodiagv362.zip` is already executable. A `git clone` keeps it too, if the file was committed as executable (`git update-index --chmod=+x pssodiagv362.zsh` before the commit).
 
 When it finishes it prints the path of the zip, which is written to **the folder the script is in** unless you pass `--output-dir`. The `RESULT:` line, any informational notes and any collection problems are printed underneath.
 
@@ -100,27 +102,27 @@ When it finishes it prints the path of the zip, which is written to **the folder
 
 ```bash
 # Fast run right after a failed registration attempt
-sudo ./pssodiagv341.zsh --tests-only
+sudo ./pssodiagv362.zsh --tests-only
 
 # Run ONLY the Redirect URL network tests (no collection, no zip), for example after a firewall change
-sudo ./pssodiagv341.zsh --test-url
+sudo ./pssodiagv362.zsh --test-url
 
 # ...and also test some URLs of your own
-sudo ./pssodiagv341.zsh --test-url https://login.microsoftonline.com/ https://example-tenant.example.com/
+sudo ./pssodiagv362.zsh --test-url https://login.microsoftonline.com/ https://example-tenant.example.com/
 
 # Also check, with a Safari test, whether specific sites are handed to the SSO extension
-sudo ./pssodiagv341.zsh --tests-only \
+sudo ./pssodiagv362.zsh --tests-only \
   --handoff-url https://login.microsoftonline.com/ \
   --handoff-url https://example-tenant.example.com/
 
 # Kerberos web test against an internal site (runs curl as the logged-in user)
-sudo ./pssodiagv341.zsh --kerberos-url https://intranet.example.com/
+sudo ./pssodiagv362.zsh --kerberos-url https://intranet.example.com/
 
 # Write the zip somewhere else
-sudo ./pssodiagv341.zsh --output-dir /Users/Shared/diag
+sudo ./pssodiagv362.zsh --output-dir /Users/Shared/diag
 
 # Unattended, with a longer log window
-sudo ./pssodiagv341.zsh --yes --log-window 3d
+sudo ./pssodiagv362.zsh --yes --log-window 3d
 ```
 
 ---
@@ -130,14 +132,14 @@ sudo ./pssodiagv341.zsh --yes --log-window 3d
 macOS keeps debug messages for the Platform SSO log subsystem only briefly unless it is asked to persist them. If you can reproduce the problem:
 
 1. **Turn on persistent debug logging.**
-   `sudo ./pssodiagv341.zsh --debug-logging on`
+   `sudo ./pssodiagv362.zsh --debug-logging on`
    It prints the exact `log config` command, asks first, changes the setting for the `com.apple.AppSSO` subsystem only, and exits without collecting anything. (For the Microsoft extension, Microsoft also suggests Company Portal > Settings > *Turn on advanced logging*.)
 2. **Reproduce the problem.**
 3. **Run the script right afterwards.**
-   `sudo ./pssodiagv341.zsh --tests-only`
+   `sudo ./pssodiagv362.zsh --tests-only`
    This skips `sysdiagnose` and the `hubcli` archive and uses a three hour log window, so the evidence reflects the attempt you just made.
 4. **Turn logging back to the default.**
-   `sudo ./pssodiagv341.zsh --debug-logging off`
+   `sudo ./pssodiagv362.zsh --debug-logging off`
 
 The script also reports, in every run, whether AppSSO debug logging is currently persisted (`appsso-debug-logging`), and the DIAGNOSIS section suggests the steps above when a failure would have benefited from it.
 
@@ -175,7 +177,7 @@ After those, the script tests every **additional** Redirect URL the payload list
 - A required URL that fails, or a required URL missing from the payload, is a **FAIL**. A failing optional or additional URL is a **WARN**. An additional entry that does not resolve and does not look like a typo is **INFO**, because an entry can be a URL prefix that macOS matches and nothing is served there.
 - The tests use the macOS system HTTPS proxy when one is set. With a proxy auto-config (PAC) file they connect directly, and the output says so, because a failure can then mean the Mac needs the PAC's proxy.
 
-**Running them on their own.** `sudo ./pssodiagv341.zsh --test-url` runs only these tests and exits: no collection, no zip, no prompt, and no Full Disk Access needed (it does need `sudo`, to read the installed profiles). Put URLs after it to test those too (at most 10). The exit status is `0` when everything is fine and `1` when a required URL is unreachable or missing, or a URL you listed fails. Use it to re-test after a firewall or profile change.
+**Running them on their own.** `sudo ./pssodiagv362.zsh --test-url` runs only these tests and exits: no collection, no zip, no prompt, and no Full Disk Access needed (it does need `sudo`, to read the installed profiles). Put URLs after it to test those too (at most 10). The exit status is `0` when everything is fine and `1` when a required URL is unreachable or missing, or a URL you listed fails. Use it to re-test after a firewall or profile change.
 
 **In a full run** they come right after the network baseline. If a required URL cannot be reached, the script asks `Continue with the full collection? [Y/n]` so you can stop and fix the network first; `--yes` continues without asking. A URL that the vendor requires but the payload does not list is a configuration finding, not a network failure, so it does not trigger that question. The reachability results are in the bundle as the `redirect-url:*` checks and the minimum-list results as the `redirect-url-payload:*` checks; both are tested at the start, and the `redirect-url-payload:*` results are listed after the registration and extension checks. The full transcript is `06-validation/redirect-url-tests.txt`, the full transcript is `06-validation/redirect-url-tests.txt`, and the DIAGNOSIS explains any failure.
 
@@ -209,6 +211,7 @@ The `Times:` lines at the top of the findings give the zone now, whether the Mac
 | `--no-browser-test` | Skip the background Safari navigation tests (the static checks still run). |
 | `--continue-offline` | Carry on when the network baseline (DNS and HTTPS to well-known hosts) fails. Without it the run stops with exit code `4` and collects nothing. |
 | `--allow-concurrent` | Start even when another run of this script is active. Without it a second run stops with exit code `5`, because two runs at once contaminate each other's log slices, Safari test and sysdiagnose. |
+| `--mdm <name>` | Which MDM manages this Mac: `intune`, `ws1` (Workspace ONE UEM), `other` or `none`. Without it the script detects the MDM from the enrollment profile (the MDM server host or the ADE configuration URL) and the `mdm-vendor` check says what it found and why. Use it when detection is wrong or `Data unavailable`; it only decides whether the `intune-agent` check applies. |
 | `--output-dir <path>` | Folder for the finished zip. Default: the folder the script is in. The folder is created if needed and checked for write access before anything is collected. |
 | `--single-zip` | Put everything in **one** zip, as releases before 3.2 did. The default writes a small zip plus a separate `-heavy` zip that holds only the sysdiagnose. |
 | `--light-only` | Write only the small zip. The `sysdiagnose` is not kept, so add `--skip-sysdiagnose` to avoid waiting for a sysdiagnose you will not use. Cannot be combined with `--single-zip`. |
@@ -353,10 +356,10 @@ Every check has a stable name (shown in `code` below), and the raw evidence is i
 **MDM command and app install timeline** (built from `03-mdm-payload/*log-show-mdm-commands.txt` and `*install-log-events.txt`; the timeline is also in the findings)
 - `mdm-await-configuration`: whether the enrollment profile has `AwaitDeviceConfigured` on, which makes Setup Assistant wait for the MDM server to send `DeviceConfigured` ([Apple](https://developer.apple.com/documentation/devicemanagement/token-update) documents no timeout for that wait).
 - `mdm-setup-gap`: after an ADE enrollment made in Setup Assistant (inside the log window), the longest stretch with no **delivery** command (a profile or app install) or MDM-managed install start, and the total time from enrollment to the last delivery activity. Inventory polls such as `InstalledApplicationList`, `ProfileList` and `SecurityInfo` do not count, because UEM sends one every few minutes and they hide a long wait. WARN at 10 minutes or more; the message also names any app installed more than once before the release and any installer package that ran twice, and says whether the SSO profile came before or after `DeviceConfigured`. A long app download can explain a gap; otherwise the server was waiting on something and not sending.
-- `mdm-sso-profile-delay`: how long after the ADE enrollment the SSO profile reached the Mac. WARN at 5 minutes or more. Healthy enrollments seen so far took a few seconds. Setup Assistant waits for the MDM server meanwhile. The SSO profile is found by its payload type (`com.apple.extensiblesso`) in the installed profiles, not by its name.
+- `mdm-sso-profile-delay`: how long after the ADE enrollment the SSO profile reached the Mac. WARN at 5 minutes or more. Healthy enrollments seen so far took a few seconds. Setup Assistant waits for the MDM server only until `DeviceConfigured` is sent, so when the profile arrived after that, the line says Setup Assistant was not held for it. The SSO profile is found by its payload type (`com.apple.extensiblesso`) in the installed profiles, and matched in the MDM log by its display name or its identifier (Workspace ONE logs the name, Intune the identifier).
 - `mdm-sso-before-release`: when the SSO payload sets `EnableRegistrationDuringSetup`, whether the SSO profile was installed **before** the MDM sent `DeviceConfigured`. PASS when it was, because Setup Assistant can then run Platform SSO. **WARN** when it arrived after the release (the message gives how long after), because Setup Assistant had already finished and the Mac was registered from the normal prompt instead. Also a WARN when the enrollment profile has `AwaitDeviceConfigured = 0`, since Setup Assistant then does not wait for the MDM at all. INFO when the order cannot be told from the log window.
 - `ade-profile` (INFO): the ADE profile ID this Mac received, the UEM server it enrolled through, and the settings that matter to Setup Assistant (`AwaitDeviceConfigured`, `AutoAdvanceSetup`, supervised, mandatory, how many panes are skipped, whether the Touch ID pane is hidden). The Mac cannot show UEM's own Platform SSO setting for that ADE profile, so use the ID to find the profile in your console and confirm it.
-- `uem-condition-1-reconcile`, `uem-condition-2-hub-channel`, `uem-condition-3-dsm-retry`, `uem-condition-4-on-demand`, `uem-onboarding-intervals`, `uem-conditions` (all INFO): four server-side conditions that Omnissa is fixing in **UEM console 2701** can break Platform SSO during Setup Assistant, and a Mac log can show their symptoms and rule them out, but it cannot show UEM's own state, so each verdict is "consistent with", never proof. The same text is written as a `[Known UEM conditions ...]` block in the findings file, after the MDM timeline. The verdicts are `SIGNATURE PRESENT`, `SIGNATURE ABSENT`, `PATTERN SEEN` (an uncalibrated lead), `CANNOT TELL` (the evidence is not in the log window), `NOT APPLICABLE` and `DATA UNAVAILABLE`. (1) **Stale reconciliation status after ADE re-enrollment**: UEM keeps the previous enrollment's reconciliation status, so Platform SSO can find no assigned profiles, treat configuration as complete and queue `DeviceConfigured` before the PSSO profile is delivered. The check reports when `DeviceConfigured` was sent, when the SSO profile arrived, and when the first profile not delivered before the release arrived compared with when Hub registered with UEM. It always names the competing explanation, an ADE profile that is not set up for PSSO, which looks identical on the Mac; whether the serial was enrolled before is Data unavailable. (2) **PSSO commands delivered to Intelligent Hub instead of Apple's MDM client**: Hub's own log records every command it receives on its agent channel (requestor `com.airwatch.mac.agent`), and the check reports how many profile commands Hub received and whether each initialised the Hub-settings payload, and whether the SSO profile reached Apple's MDM client. A profile command without the Hub-settings payload is a lead, not proof, because Hub also receives other profile types. This pattern has not been checked against a confirmed case. (3) **PSSO retry creates a DSM override instead of an MDM command**: reports whether Hub logged its DSM and profile-at-scale modules as enabled (the Mac-side view of the two settings; the mapping is assumed), and whether the SSO profile stalled or never arrived while they were. A stall of that kind also happens when the ADE profile's PSSO App Bundle ID is the extension identifier instead of the app's bundle ID. The override itself is Data unavailable. (4) **On Demand profiles add delay**: Data unavailable, because the Mac's profile data holds no assignment type; the check reports how late the SSO profile arrived. `uem-onboarding-intervals` prints the spacing of `InstalledApplicationList` queries and of a re-sent installer package, so the two onboarding intervals that 2701 sets (2 and 5 minutes) can be compared before and after. `uem-conditions` says "not evaluated" when no ADE enrollment made in Setup Assistant is in the log window.
+- `uem-condition-1-reconcile`, `uem-condition-2-hub-channel`, `uem-condition-3-dsm-retry`, `uem-condition-4-on-demand`, `uem-onboarding-intervals`, `uem-conditions` (all INFO): four server-side conditions that Omnissa is fixing in **UEM console 2701** can break Platform SSO during Setup Assistant, and a Mac log can show their symptoms and rule them out, but it cannot show UEM's own state, so each verdict is "consistent with", never proof. These are Workspace ONE UEM conditions: on a Mac whose MDM is detected as Intune, another MDM or none, the six checks are replaced by one `SKIP uem-conditions` line and the block is not written; `--mdm ws1` runs them anyway. The same text is written as a `[Known UEM conditions ...]` block in the findings file, after the MDM timeline. The verdicts are `SIGNATURE PRESENT`, `SIGNATURE ABSENT`, `PATTERN SEEN` (an uncalibrated lead), `CANNOT TELL` (the evidence is not in the log window), `NOT APPLICABLE` and `DATA UNAVAILABLE`. (1) **Stale reconciliation status after ADE re-enrollment**: UEM keeps the previous enrollment's reconciliation status, so Platform SSO can find no assigned profiles, treat configuration as complete and queue `DeviceConfigured` before the PSSO profile is delivered. The check reports when `DeviceConfigured` was sent, when the SSO profile arrived, and when the first profile not delivered before the release arrived compared with when Hub registered with UEM. It always names the competing explanation, an ADE profile that is not set up for PSSO, which looks identical on the Mac; whether the serial was enrolled before is Data unavailable. (2) **PSSO commands delivered to Intelligent Hub instead of Apple's MDM client**: Hub's own log records every command it receives on its agent channel (requestor `com.airwatch.mac.agent`), and the check reports how many profile commands Hub received and whether each initialised the Hub-settings payload, and whether the SSO profile reached Apple's MDM client. A profile command without the Hub-settings payload is a lead, not proof, because Hub also receives other profile types. This pattern has not been checked against a confirmed case. (3) **PSSO retry creates a DSM override instead of an MDM command**: reports whether Hub logged its DSM and profile-at-scale modules as enabled (the Mac-side view of the two settings; the mapping is assumed), and whether the SSO profile stalled or never arrived while they were. A stall of that kind also happens when the ADE profile's PSSO App Bundle ID is the extension identifier instead of the app's bundle ID. The override itself is Data unavailable. (4) **On Demand profiles add delay**: Data unavailable, because the Mac's profile data holds no assignment type; the check reports how late the SSO profile arrived. `uem-onboarding-intervals` prints the spacing of `InstalledApplicationList` queries and of a re-sent installer package, so the two onboarding intervals that 2701 sets (2 and 5 minutes) can be compared before and after. `uem-conditions` says "not evaluated" when no ADE enrollment made in Setup Assistant is in the log window.
 - `mdm-notnow`: how many commands the Mac answered `NotNow` (told the server to retry later) while in Setup Assistant.
 - `mdm-notnow-delivery`: delivery commands (profile and app installs, account configuration) the Mac answered `NotNow` outside Setup Assistant. Apple documents `NotNow` as the device being unable to act on the command at that moment, so the server may send it again; whether it delayed a Platform SSO profile is not shown by the Mac alone.
 - `timezone-change` (INFO, recorded only when it happens): the device clock offset changed during the log window, with the UTC instant and the clock times either side. See [Reading times in the logs](#reading-times-in-the-logs).
@@ -365,6 +368,9 @@ Every check has a stable name (shown in `code` below), and the raw evidence is i
 - `domain-association:*`: for each host, what `swcutil` decided for the extension. A missing payload entry is only a problem when macOS has no approval either, because some apps (for example Company Portal) carry their domains inside the app.
 - `aasa-origin:*`, `aasa-cdn:*`, `aasa-cdn-vs-origin:*`: the domain's `apple-app-site-association` file, at its origin and as Apple's CDN serves it, lists the extension, and whether the two copies differ (Apple's CDN caches for hours).
 - `pair:APP@DOMAIN`, `association-pairs`: every app and domain pair in the Associated Domains payload judged individually (the `swcutil` verdict plus whether the domain's file lists that app), with a count of how many pairs were judged where.
+- `domain-approval-lag`: INFO. How long after the SSO profile reached the Mac swcutil last checked the extension's approved domains (the range across the domains, from swcutil's `Last Checked` field). It is the most recent check, so approval itself may have come earlier; Apple documents no approval time. It says "Data unavailable" when the profile's arrival time is not in the log.
+- `url-validation-removed`: WARN when the unified-log slice holds "validation removed URL" (macOS removed the extension's URLs from the SSO configuration because it found no approved associated domain for the extension) or "SSO Extension missing in configuration changed"; PASS when it holds neither. It also reports how many times "Token endpoint URL is not approved profile URL" was logged, which also appears during a normal first registration and is not treated as a failure. The matching lines are in `06-validation/url-validation-evidence.txt`. Apple does not document these messages, so the check does not claim they stopped a registration. The WARN signature was seen in one failed Setup Assistant registration and in none of five other bundles.
+- `setup-assistant-ext-logs`: INFO or PASS. Whether the Microsoft extension's own file logs reach back to the start of Setup Assistant's Platform SSO activity. The script collects the console user's log files, and the extension runs under another account during Setup Assistant, so the earlier part is usually missing (reported as Data unavailable, with a pointer to the extension's error lines in the unified-log slice). The script also tries to copy the Setup Assistant account's extension log folder (`_mbsetupuser`, normally `/var/setup`) into `idp-extension-files/setup-assistant` when it still exists.
 - `payload-foreign-domain:*`: one finding when your profile lists, for this extension, a domain that belongs to **another vendor** (for example Microsoft's sign-in domain in a Hub profile). That domain's AASA file lists only the other vendor's apps and macOS denied this extension for it, so the entry cannot work. It replaces the separate `domain-association`, `aasa-origin` and `aasa-cdn` failures for that domain and says what to remove. It applies only to domains listed in this extension's own profile, so a domain that another SSO payload lists is judged as before.
 
 **Network path**
@@ -378,6 +384,13 @@ Every check has a stable name (shown in `code` below), and the raw evidence is i
 - `safari-navigation:*`: opens the payload URLs in Safari in the background (the first 10; `safari-navigation-limit` says when more were skipped) and checks whether the Safari process started AppSSO authorization requests, naming the extension that received them. It runs only when Platform SSO is registered. The log masks the URL, so the match is by timing, not by name. For the Microsoft extension the check also reads the extension's own log for the same 15-second window and reports how many requests it saw, how many were bare sign-in URLs with no tenant (the extension ignores those with `-51100`, which is expected: the script opens the bare URL and Safari then follows Microsoft's redirect to the OAuth2 authorize URL, which is the request the extension handles), how many carried the PRT SSO cookie header and how many were answered with a successful SSO response. The evidence is `safari-navigation-N-extension-log.txt`. The check is a WARN, not a PASS, when Safari handed the URL over but the extension log shows no successful SSO response.
 - `safari-navigation-limit`: INFO when the payload lists more than 10 URLs and only the first 10 were opened.
 - `handoff-url:*` (`--handoff-url`): for any URL you name, checks whether the payload covers it (scheme, host and path prefix), what `swcutil` and the AASA say, and whether Safari actually hands it to the extension. With `--no-browser-test` you get a static prediction only.
+
+**MDM, tokens and FileVault** *(read-only; run on every Mac)*
+- `mdm-vendor`: which MDM manages this Mac (`intune`, `ws1`, `other`, `none`), read from `profiles status -type enrollment` and the ADE configuration URL, with the reason. INFO only. `Data unavailable` when the enrollment line cannot be read. Override with `--mdm`.
+- `secure-token`: `sysadminctl -secureTokenStatus` for the logged-in user. PASS when ENABLED, WARN when DISABLED (Apple: a user needs a Secure Token to be enabled to unlock FileVault), INFO `Data unavailable` when the account is unknown to `sysadminctl` (for example a network account) or there is no console user.
+- `bootstrap-token`: `profiles status -type bootstraptoken`. PASS when the MDM server supports the Bootstrap Token and it is escrowed, WARN when supported but not escrowed, INFO when the server does not support it, SKIP when the Mac is not MDM-enrolled.
+- `filevault-readiness`: `fdesetup status`. PASS when FileVault is On; when it is Off, WARN if the logged-in user has no Secure Token and INFO otherwise, listing the Secure Token and Bootstrap Token state and whether FileVault payload text appears in the installed profiles. Whether the recovery key reached the MDM cannot be read from the Mac, so the line says to confirm it in the MDM console.
+- `intune-agent` *(Intune-managed Macs only; SKIP for any other MDM)*: whether `/Library/Intune/Microsoft Intune Agent.app` is installed, whether `IntuneMdmDaemon` is running, and when the newest log in `/Library/Logs/Microsoft/Intune` was written. PASS when installed and running, WARN when installed but not running, INFO when not installed (Microsoft installs the agent when Intune assigns shell scripts or apps, so absence alone is not a failure). The last 60 lines of the newest log are kept in `03-mdm-payload/intune-agent-log-tail.txt`, passed through the redactor.
 
 **Microsoft and Hub together**
 - `hub-allow-list` *(Microsoft extension only)*: whether Microsoft's extension turned the Hub app away because it is not on its allow list. This is **information with a decision note** (no action is needed unless Hub's Microsoft sign-in should use Platform SSO), not a warning.
@@ -413,6 +426,7 @@ The bundle contains data that identifies the Mac and its user. Treat it as sensi
 - usernames, UPNs and local account names (macOS masks some, for example `b***n@domain`, and logs others as `<private>`)
 - host name, hardware model, macOS version, device identifiers
 - the names and contents of installed configuration profiles, and the SSO and Associated Domains payload settings
+- the Secure Token state of the logged-in account, the Bootstrap Token and FileVault status, and the Intune agent's file listing, process line and the tail of its newest log (all in `03-mdm-payload`)
 - identity provider and tenant URLs, running security products, and log excerpts
 - a full `sysdiagnose` and, when Hub is installed, a `hubcli` log archive
 
@@ -464,6 +478,7 @@ The AASA, identity provider and sign-in probes use `curl` and do not use the sys
 | `3` | The terminal does not have Full Disk Access; nothing was collected. |
 | `4` | The network baseline failed (no DNS or internet connection); nothing was collected. Use `--continue-offline` to override. |
 | `5` | Another run of this script is active (lock file `/private/var/tmp/psso-diag.lock`); nothing was collected. Wait for it, or use `--allow-concurrent`. |
+| `6` | The file is not an intact copy of this version (line 1 is not `#!/bin/zsh`, or line 2 does not name this version); nothing was collected. Download the raw `.zsh` file again. |
 | `130` | Interrupted (Ctrl-C); the staging folder is cleaned up. |
 
 `--test-url` on its own exits `0` when every URL is fine and `1` when a required URL is unreachable or missing from the payload, or a URL you listed fails. `--debug-logging` exits `0` when it is cancelled or succeeds, and otherwise with the exit status of the `log config` command it ran. Note that the **result** (`REGISTERED`, `NOT-REGISTERED`, and so on) is not an exit code: a Mac that is not registered still produces a successful run.
@@ -474,7 +489,7 @@ The AASA, identity provider and sign-in probes use `curl` and do not use the sys
 
 ### Compatibility and validation
 
-- **Targets macOS 26 and 27.** Other versions are not supported.
+- **Validated on macOS 26 and 27; other versions are best effort** (one run on macOS 15.8.4 completed with no recorded problems). The script runs on any macOS version and only prints a note in its plan header: nothing for macOS 14 and later, a recommendation for macOS 14 Sonoma or later on macOS 13, and a warning below macOS 13. Apple documents Platform SSO as requiring macOS 13 or later and lists on-demand account creation, group management, network authorization and Platform SSO in System Settings as macOS 14 features ([Apple: Platform Single Sign-on for Mac](https://support.apple.com/guide/deployment/platform-sso-for-mac-dep7bbb05313/web)). Microsoft recommends macOS 14 Sonoma for the best experience ([Microsoft Learn: macOS Platform SSO](https://learn.microsoft.com/en-us/entra/identity/devices/macos-psso)). Checks that read a log message or a `app-sso` field that an older macOS words differently can report `Data unavailable` or INFO instead of PASS or FAIL.
 - Developed iteratively against real captures from Macs on macOS 26.7.x and 27.2, using the Microsoft Company Portal and Omnissa Hub extensions, including a Hub with Okta federated through Omnissa Access, and Microsoft Entra Kerberos.
 - The **Okta** checks are built from Okta's published profile and have had less live validation than the Microsoft and Hub checks. The **AD Kerberos** domain-controller checks and the **Kerberos web test** rely on tools and behavior (`dig`, `nc`, `curl --negotiate`) that depend on the Mac and network, so treat their results as evidence to confirm.
 
@@ -506,6 +521,7 @@ The AASA, identity provider and sign-in probes use `curl` and do not use the sys
   - the system privacy database, which the script uses to test whether the permission was granted
 - Those logs are the most useful evidence. When registration fails, macOS records the reason as `<private>` in the unified log. The extension's own log is where the real reason appears, for example `-51116 ... redirected to a non-https url`.
 - macOS gives a script no way to request this permission. A person has to switch it on in System Settings.
+- **macOS 27.3 and later** adds screens when you add an app: a dialog offering **Choose Folders** or **Bypass System Protections**, then a warning with three confirmations before **Turn On Full Disk Access** ([Apple Support](https://support.apple.com/en-us/149699)). Use **Bypass System Protections** for this script. Its start-up check reads the system privacy database, so a folder-only grant is not validated and can make it stop with exit code `3`. The blog post has the screens step by step.
 
 **What happens without it**
 
@@ -549,6 +565,8 @@ The script's version is in two places that change together on every release:
 
 - the **file name**: `pssodiagv` followed by the version without dots, for example version `3.3.1` is `pssodiagv331.zsh`
 - the **header comment** on line 2, for example `# pssodiagv331.zsh v3.3.1`
+
+At start the script checks both lines and stops with exit code `6` when they do not match its own version, so an edited or cut-off copy fails with a clear message. The check cannot detect a file that is not the script at all (for example this README saved under the script's name), because that file does not contain the check; compare the SHA-256 of the downloaded file with the one published for the version instead.
 
 The bundle's `README.txt` and `collector.log` also record the script version that produced them, which makes it easy to confirm which file someone actually ran.
 
