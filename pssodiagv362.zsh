@@ -1,5 +1,5 @@
 #!/bin/zsh
-# pssodiagv347.zsh v3.4.7
+# pssodiagv362.zsh v3.6.2
 # Options:
 #   -y, --yes               skip the confirmation prompt
 #   -n, --dry-run           print the plan and exit; collect nothing
@@ -17,13 +17,20 @@
 #       --handoff-url <url> also test whether this URL is handed to the SSO extension, with a Safari test (repeatable, max 10)
 #       --kerberos-url <url> Kerberos web test: curl --negotiate as the logged-in user, then check klist (repeatable, max 3)
 #       --debug-logging <on|off> turn AppSSO debug log persistence on or off (asks first), then exit; no collection
+#       --mdm <name>        which MDM manages this Mac: intune, ws1, other or none (default: detected from the enrollment profile)
 #       --open-fda-settings open System Settings > Full Disk Access, print the steps, exit
 #   -h, --help
 
-SCRIPT_VERSION="3.4.7"
+SCRIPT_VERSION="3.6.2"
 SCRIPT_PATH=${0:A}
 SCRIPT_DIR=${SCRIPT_PATH:h}
 export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# self-check: line 1 must be the zsh shebang and line 2 must name this version. A copy that was edited, wrapped or cut short in transit stops here with a clear message instead of failing later with parse errors.
+if [[ "$(/usr/bin/head -n 1 "$SCRIPT_PATH" 2>/dev/null)" != '#!/bin/zsh' || "$(/usr/bin/sed -n 2p "$SCRIPT_PATH" 2>/dev/null)" != "# pssodiagv${SCRIPT_VERSION//./}.zsh v${SCRIPT_VERSION}" ]]; then
+  print -u2 -- "Stopped: ${SCRIPT_PATH} is not an intact copy of pssodiagv${SCRIPT_VERSION//./}.zsh (line 1 must be #!/bin/zsh and line 2 must be '# pssodiagv${SCRIPT_VERSION//./}.zsh v${SCRIPT_VERSION}')."
+  print -u2 -- "Download the raw .zsh file again (on GitHub open the script itself and use Raw / Download raw file), then compare its SHA-256 with the one published for this version."
+  exit 6
+fi
 
 LOG_WINDOW="1d"
 HUB_DURATION="1d"
@@ -44,6 +51,7 @@ URL_TESTS_ONLY=0
 typeset -a EXTRA_URLS; EXTRA_URLS=()
 typeset -a KERBEROS_URLS; KERBEROS_URLS=()
 DEBUG_LOGGING_ARG=""
+MDM_ARG=""; MDM_VENDOR="unknown"; MDM_VENDOR_WHY=""
 HUBCLI="/usr/local/bin/hubcli"      # documented install path for hubcli
 typeset -a PROBLEMS NOTES
 HUB_BUNDLES=(com.ws1.hub.mac com.airwatch.mac.agent)   # current and older Hub app bundle IDs
@@ -70,6 +78,7 @@ while (( $# )); do
     --handoff-url)          [[ -n "${2:-}" ]] || { print -u2 -- "--handoff-url needs an http(s) URL"; exit 2; }; HANDOFF_URLS+=("$2"); shift ;;
     --kerberos-url)      [[ -n "${2:-}" ]] || { print -u2 -- "--kerberos-url needs an http(s) URL"; exit 2; }; KERBEROS_URLS+=("$2"); shift ;;
     --debug-logging)     [[ "${2:-}" == on || "${2:-}" == off ]] || { print -u2 -- "--debug-logging needs on or off"; exit 2; }; DEBUG_LOGGING_ARG="$2"; shift ;;
+    --mdm)               case "${2:-}" in intune|ws1|other|none) MDM_ARG="$2" ;; *) print -u2 -- "--mdm needs intune, ws1, other or none"; exit 2 ;; esac; shift ;;
     --open-fda-settings) OPEN_FDA=1 ;;
     -h|--help)           usage; exit 0 ;;
     *) print -u2 "Unknown option: $1"; usage; exit 2 ;;
@@ -163,6 +172,9 @@ To grant it:
      (To open that pane for you, run:  sudo ./${SCRIPT_PATH:t} --open-fda-settings)
   2. Switch ON the terminal app you are using (Terminal, iTerm, ...).
      Use the + button to add it if it is not listed.
+     macOS 27.3 and later: a dialog then offers 'Choose Folders' or 'Bypass System Protections'.
+     Click 'Bypass System Protections' (this script has not been validated with folder-only
+     access), click OK on each of the three warnings, then click 'Turn On Full Disk Access'.
   3. Authenticate with an administrator account when macOS asks.
   4. Quit the terminal app completely (Command-Q) and open it again. macOS only applies
      the permission to terminals that are started afterwards.
@@ -231,9 +243,13 @@ open_fda_settings() {
   print "
 macOS cannot prompt for Full Disk Access and no script can enable it. Do this by hand:
   1. In Full Disk Access, switch ON 'Terminal' (use + to add /System/Applications/Utilities/Terminal.app if missing).
+     On macOS 27.3 and later this may open only the top level of Privacy & Security: scroll to Full Disk Access.
+     Adding Terminal shows 'Choose Folders' or 'Bypass System Protections'. Click 'Bypass System Protections'
+     (this script has not been validated with folder-only access), click OK on each of the three warnings,
+     then click 'Turn On Full Disk Access'.
   2. Authenticate with an administrator account when asked.
   3. Choose 'Quit & Reopen' for Terminal, then re-run:  sudo ./${SCRIPT_PATH:t}
-Only the Company Portal extension log folder needs this; everything else is collected without it.
+The Company Portal extension log folder (and Okta Verify's, when installed) needs this; everything else is collected without it.
 (Fleet-wide alternative: an MDM Privacy Preferences Policy Control profile - see the DRAFT .mobileconfig.)"
 }
 if (( OPEN_FDA )); then open_fda_settings; exit 0; fi
@@ -246,8 +262,9 @@ OS_MAJOR=${OS_VER%%.*}
 if (( ! URL_TESTS_ONLY )); then
 print "
 PSSO + Hub log collector v$SCRIPT_VERSION
-  macOS version        : $OS_VER $( [[ "$OS_MAJOR" == 26 || "$OS_MAJOR" == 27 ]] || print '(WARNING: only 26/27 are targeted)')
+  macOS version        : $OS_VER $( [[ "$OS_MAJOR" != <-> ]] && print '(WARNING: macOS version not recognized)' || { (( OS_MAJOR < 13 )) && print '(WARNING: Platform SSO requires macOS 13 or later)' || { (( OS_MAJOR == 13 )) && print '(macOS 14 Sonoma or later is recommended for the best Platform SSO experience)'; }; } )
   Console (GUI) user   : ${CONSOLE_USER:-<none - user-context checks will be SKIPPED>}
+  MDM vendor           : $( [[ -n "$MDM_ARG" ]] && print "$MDM_ARG (set with --mdm)" || print "detected from the enrollment profile in step 4" )
   Output zip location  : $OUT_DIR  [$OUT_DIR_SRC]$OUT_DIR_NOTE
   Unified-log window   : $LOG_WINDOW        Hub log duration: $HUB_DURATION
   Full Disk Access     : $(fda_status)
@@ -256,7 +273,7 @@ Plan (read-only, except sysdiagnose / hubcli archive):
   1. Network baseline, then the Redirect URL tests
   2. sysdiagnose$( (( SKIP_SYSDIAG )) && print ' (SKIPPED)' || print ' (several minutes)')
   3. PSSO state (app-sso, pluginkit)
-  4. profiles / MDM evidence, time zone
+  4. profiles / MDM evidence, Secure Token, Bootstrap Token, FileVault status, Intune agent files, time zone
   5. unified-log slices (PSSO registration, IdP extension)
   6. $( (( TESTS_ONLY )) && print 'Hub unified log only (--tests-only)' || print 'Intelligent Hub logs')
   7. automated validation tests (state, IdP endpoints, associated domains, Safari navigation)
@@ -329,7 +346,7 @@ capture() {
   print -r -- "# ---- exit code: $rc" >> "$out"
   rctag="rc=$rc"
   case "${out:t:r}" in   # these commands exit 1 when they find nothing, which is a normal answer
-    companyportal-pkg-info|pluginkit-auth-service-extension|pluginkit-sso-related|sso-crash-reports|network-agents) (( rc == 1 )) && rctag="rc=1, nothing found" ;;
+    companyportal-pkg-info|pluginkit-auth-service-extension|pluginkit-sso-related|sso-crash-reports|network-agents|intune-agent-process) (( rc == 1 )) && rctag="rc=1, nothing found" ;;
   esac
   log "  [$rctag] ${out:t}"
   return $rc
@@ -1025,6 +1042,11 @@ check_ade_profile() {   # what the ADE profile on this Mac says: its ID and the 
 uem_conditions() {   # the conditions Omnissa is fixing in UEM console 2701: what this Mac's log can show about each (one-line checks, plus a block for the findings file)
   local out="$STAGE/uem-conditions.txt" UEM_FIX="UEM console 2701" v1 f1 n1 v2 f2 n2 v3 f3 n3 f4 vi dsm pas onb d2 sso2 hp gp
   UEM_COND_FILE=""; : > "$out"
+  # these are Workspace ONE UEM server-side conditions: skip them when the detected MDM is something else (ws1 and unknown still run them; --mdm ws1 forces them on). MDM_LABEL is set later in section 06, so this reads MDM_VENDOR directly.
+  if [[ "$MDM_VENDOR" != ws1 && "$MDM_VENDOR" != unknown ]]; then
+    vcheck SKIP uem-conditions "these are Workspace ONE UEM conditions (fixed in ${UEM_FIX}), and the MDM here is '${MDM_VENDOR}' (${MDM_VENDOR_WHY}); use --mdm ws1 to run them anyway"
+    return 0
+  fi
   psso_configured || return 0   # PSSO_CFG is only computed later in section 06, so ask the function that computes it
   if [[ -z "$MDM_ENROLL" ]]; then
     if ENR_NOTE=$(enroll_log_note); then
@@ -1195,6 +1217,28 @@ vcheck() {   # vcheck STATUS name detail...   (STATUS: PASS FAIL WARN INFO SKIP)
 
 state_val() {   # first value of "<key>" in the app-sso platform -s output
   /usr/bin/grep -m1 "\"$1\"" "$S_STATE" 2>/dev/null | /usr/bin/sed -E 's/^[[:space:]]*"[^"]*"[[:space:]]*:[[:space:]]*//; s/,$//; s/^"//; s/"$//'
+}
+
+detect_mdm_vendor() {   # sets MDM_VENDOR (intune|ws1|other|none|unknown) and MDM_VENDOR_WHY from the enrollment evidence already collected in section 03
+  local enr="$D3/profiles-status-enrollment.txt" cfg="$D3/profiles-show-enrollment.txt" allp="$D3/profiles-show-all.txt"
+  local srv cfgurl re_int re_ws1 is_int=0 is_ws1=0
+  re_int='manage\.microsoft\.com|\.dm\.microsoft\.com'   # Intune hosts (Microsoft Learn: Network endpoints for Microsoft Intune)
+  re_ws1='awmdm\.com'                                    # Workspace ONE UEM host, as seen in a real ADE enrollment profile
+  if [[ -n "$MDM_ARG" ]]; then MDM_VENDOR="$MDM_ARG"; MDM_VENDOR_WHY="set with --mdm ${MDM_ARG}"; return 0; fi
+  if /usr/bin/grep -q '^MDM enrollment: No' "$enr" 2>/dev/null; then MDM_VENDOR="none"; MDM_VENDOR_WHY="'profiles status -type enrollment' reports MDM enrollment: No"; return 0; fi
+  if ! /usr/bin/grep -q '^MDM enrollment: Yes' "$enr" 2>/dev/null; then MDM_VENDOR="unknown"; MDM_VENDOR_WHY="the 'MDM enrollment:' line of 'profiles status -type enrollment' could not be read"; return 0; fi
+  # the value can sit on the line after the label when the URL is long, so read the next line when the first is empty
+  srv=$(/usr/bin/awk '/^MDM server:/ { s = $0; sub(/^MDM server:[[:space:]]*/, "", s); if (s == "") getline s; print s; exit }' "$enr" 2>/dev/null)
+  cfgurl=$(/usr/bin/awk '/ConfigurationURL =/ { s = $0; sub(/.*ConfigurationURL =[[:space:]]*/, "", s); if (s == "") getline s; print s; exit }' "$cfg" 2>/dev/null)
+  srv=${(L)srv}; cfgurl=${(L)cfgurl}
+  [[ "$srv" =~ $re_int || "$cfgurl" =~ $re_int ]] && is_int=1
+  [[ "$srv" =~ $re_ws1 || "$cfgurl" =~ $re_ws1 ]] && is_ws1=1
+  if (( is_int && is_ws1 )); then MDM_VENDOR="unknown"; MDM_VENDOR_WHY="the enrollment evidence names both an Intune host and awmdm.com"
+  elif (( is_int )); then MDM_VENDOR="intune"; MDM_VENDOR_WHY="the enrollment evidence names an Intune host (manage.microsoft.com)"
+  elif (( is_ws1 )); then MDM_VENDOR="ws1"; MDM_VENDOR_WHY="the enrollment evidence names a Workspace ONE UEM host (awmdm.com)"
+  elif /usr/bin/grep -q 'Microsoft\.Profiles\.MDM' "$allp" 2>/dev/null; then MDM_VENDOR="intune"; MDM_VENDOR_WHY="the installed MDM profile is Microsoft.Profiles.MDM"
+  else MDM_VENDOR="other"; MDM_VENDOR_WHY="the Mac is MDM-enrolled, but neither awmdm.com nor manage.microsoft.com appears in the enrollment evidence"; fi
+  return 0
 }
 
 url_host() {   # https://host:port/path -> host
@@ -2392,7 +2436,7 @@ RURL_MS_REQUIRED=(https://login.microsoftonline.com https://login.microsoft.com 
 RURL_MS_OPTIONAL=(https://login.partner.microsoftonline.cn https://login.chinacloudapi.cn https://login.microsoftonline.us https://login-us.microsoftonline.com)
 RURL_OKTA_PATHS=(/device-access/api/v1/nonce /oauth2/v1/token /v1/auth/device-sign)
 RURL_HUB_PATH=/mpsso
-FLAT_RE='(\.PayloadType$|\.ExtensionIdentifier$|\.TeamIdentifier$|\.Type$|\.Realm$|\.Hosts\[|\.URLs\[|\.PlatformSSO\.|\.ExtensionData\.|OktaVerify\.|\.AuthenticationMethod$|\.ProfileDisplayName$|\.ProfileInstallDate$)'   # the plist keys the SSO checks read; one definition for the early URL tests and for section 06
+FLAT_RE='(\.PayloadType$|\.ExtensionIdentifier$|\.TeamIdentifier$|\.Type$|\.Realm$|\.Hosts\[|\.URLs\[|\.PlatformSSO\.|\.ExtensionData\.|OktaVerify\.|\.AuthenticationMethod$|\.ProfileDisplayName$|\.ProfileIdentifier$|\.ProfileInstallDate$)'   # the plist keys the SSO checks read; one definition for the early URL tests and for section 06
 ENROLL_INSTALL_DATE=""
 RURL_APPLE_HOSTS=(https://app-site-association.cdn-apple.com https://app-site-association.networking.apple)
 RURL_PROXY_ARGS=(); RURL_PROXY_NOTE=""
@@ -3298,6 +3342,25 @@ capture "$D3/configurationprofiles-dir-listing.txt" \
         /bin/zsh -c 'find /var/db/ConfigurationProfiles -maxdepth 2 -exec ls -ldeO {} +; true'   # macOS protects the Store folder, so find prints "Operation not permitted" for it and exits 1; that is normal
 for f in "$D3"/profiles-*.txt(N); do redact_file "$f"; done
 log_file "  profiles output passed through secret redactor"
+# v3.5.0: which MDM, then Secure Token, Bootstrap Token, FileVault and the Intune agent (all read-only; the checks are in section 06)
+detect_mdm_vendor
+log_file "  MDM vendor: ${MDM_VENDOR} (${MDM_VENDOR_WHY})"
+if [[ -n "$CONSOLE_USER" ]]; then
+  capture "$D3/secure-token-console-user.txt" /usr/sbin/sysadminctl -secureTokenStatus "$CONSOLE_USER"
+else
+  print -r -- "# SKIPPED: no console user" > "$D3/secure-token-console-user.txt"
+fi
+capture "$D3/bootstrap-token-status.txt" /usr/bin/profiles status -type bootstraptoken
+capture "$D3/filevault-status.txt"       /usr/bin/fdesetup status
+capture "$D3/intune-agent-files.txt"     /bin/zsh -c '/bin/ls -ld /Library/Intune "/Library/Intune/Microsoft Intune Agent.app" /Library/Logs/Microsoft/Intune; /bin/ls -lt /Library/Logs/Microsoft/Intune | /usr/bin/head -8; true'
+capture "$D3/intune-agent-process.txt"   /usr/bin/pgrep -fl IntuneMdmDaemon
+if [[ "$MDM_VENDOR" == intune ]]; then
+  INTUNE_LOGS=(/Library/Logs/Microsoft/Intune/*(N.om[1]))
+  if (( ${#INTUNE_LOGS} )); then
+    capture "$D3/intune-agent-log-tail.txt" /usr/bin/tail -n 60 "${INTUNE_LOGS[1]}"
+    redact_file "$D3/intune-agent-log-tail.txt"
+  fi
+fi
 {
   print "# PSSO-related lines (+context) from redacted 'profiles show -all'"
   /usr/bin/grep -n -i -B2 -A25 -E 'com\.apple\.extensiblesso|PlatformSSO|TokenToUserMapping|ExtensionIdentifier' \
@@ -3421,7 +3484,7 @@ S_STATE="$D2/app-sso-platform-state.txt"
 XMLP="$D3/profiles-show-all-xml.txt"
 FLAT="$STAGE/ssoflat.txt"
 plist_flat "$XMLP" "$FLAT_RE" > "$FLAT"
-SSO_PROFILE_BASES=$(sso_prefixes | while IFS= read -r p; do pp="${p%%.ProfileItems*}"; n=$(flat_val "$pp" ProfileDisplayName); [[ -n "$n" ]] && print -r -- "${n%%/V_[0-9]*}"; done | /usr/bin/sort -u)   # the profiles that carry an Extensible SSO payload, without their /V_n suffix
+SSO_PROFILE_BASES=$(sso_prefixes | while IFS= read -r p; do pp="${p%%.ProfileItems*}"; for k in ProfileDisplayName ProfileIdentifier; do n=$(flat_val "$pp" "$k"); [[ -n "$n" ]] && print -r -- "${n%%/V_[0-9]*}"; done; done | /usr/bin/sort -u)   # the profiles that carry an Extensible SSO payload (display name and identifier, without their /V_n suffix): Workspace ONE logs the display name, Intune logs the identifier
 VAL="$STAGE/validation.txt"; : > "$VAL"; UNRESOLVED_HOSTS=""
 [[ -s "${BASE_Q:-}" ]] && while IFS='|' read -r st nm det; do [[ -z "$st" ]] && continue; vcheck "$st" "$nm" "$det"; done < "$BASE_Q"
 [[ -s "$STAGE/network-baseline.txt" ]] && /bin/cp "$STAGE/network-baseline.txt" "$D6/network-baseline.txt"
@@ -3448,7 +3511,10 @@ if (( MDM_HAVE )) && [[ -n "$MDM_ENROLL" ]]; then
     vcheck PASS mdm-setup-gap "after the ADE enrollment in Setup Assistant the longest stretch without a delivery command or install was $(fmt_dur $MDM_GAP_MAX) (${MDM_N_DELIV} delivery command(s), ${MDM_N_QRY} inventory poll(s))"
   fi
   if (( MDM_SSO_DELAY >= 300 )); then
-    vcheck WARN mdm-sso-profile-delay "the SSO profile reached the Mac $(fmt_dur $MDM_SSO_DELAY) after the ADE enrollment ($(stamp_utc "$MDM_ENROLL") to ${MDM_SSO_UTC}); Setup Assistant waits for the MDM server in the meantime (AwaitDeviceConfigured)$( [[ -n "$MDM_REPEATS" ]] && print "; installed more than once before the release: ${MDM_REPEATS}")"
+    # Setup Assistant only waits until DeviceConfigured: when that was sent before the SSO profile arrived, it did not wait for the profile
+    if [[ -n "$MDM_SSO_VS_RELEASE" ]] && (( MDM_SSO_VS_RELEASE < 0 )); then SSO_WAIT_TXT="Setup Assistant was NOT held for it: DeviceConfigured released Setup Assistant at ${MDM_REL_UTC}, $(fmt_dur $(( 0 - MDM_SSO_VS_RELEASE ))) before the profile arrived"
+    else SSO_WAIT_TXT="Setup Assistant waits for the MDM server in the meantime (AwaitDeviceConfigured)"; fi
+    vcheck WARN mdm-sso-profile-delay "the SSO profile reached the Mac $(fmt_dur $MDM_SSO_DELAY) after the ADE enrollment ($(stamp_utc "$MDM_ENROLL") to ${MDM_SSO_UTC}); ${SSO_WAIT_TXT}$( [[ -n "$MDM_REPEATS" ]] && print "; installed more than once before the release: ${MDM_REPEATS}")"
   elif (( MDM_SSO_DELAY >= 0 )); then
     vcheck PASS mdm-sso-profile-delay "the SSO profile reached the Mac $(fmt_dur $MDM_SSO_DELAY) after the ADE enrollment"
   else
@@ -3478,6 +3544,64 @@ if [[ -z "$TEAM_ID" && -n "$EXT_ID" ]]; then   # the state reports no team until
     vcheck INFO extension-team "no team identifier in the state or a single matching payload; AASA and association checks match on the bundle ID alone"
   fi
 fi
+
+# --- v3.5.0: MDM vendor, Secure Token, Bootstrap Token, FileVault readiness, Intune agent (evidence files come from section 03)
+case "$MDM_VENDOR" in
+  intune) MDM_LABEL="Microsoft Intune" ;; ws1) MDM_LABEL="Workspace ONE UEM" ;; other) MDM_LABEL="another MDM" ;; none) MDM_LABEL="no MDM" ;; *) MDM_LABEL="not determined" ;;
+esac
+if [[ "$MDM_VENDOR" == unknown ]]; then vcheck INFO mdm-vendor "Data unavailable: ${MDM_VENDOR_WHY}"
+else vcheck INFO mdm-vendor "${MDM_LABEL} (${MDM_VENDOR}): ${MDM_VENDOR_WHY}"; fi
+
+SECTOK=""
+if [[ -z "$CONSOLE_USER" ]]; then
+  vcheck SKIP secure-token "no console user, so there is no account to read (log in at the desktop and re-run)"
+else
+  ST_RE='[Ss]ecure token is (ENABLED|DISABLED)'
+  ST_LINE=$(/usr/bin/grep -m1 -E "$ST_RE" "$D3/secure-token-console-user.txt" 2>/dev/null)
+  [[ "$ST_LINE" =~ $ST_RE ]] && SECTOK="${match[1]}"
+  if [[ "$SECTOK" == ENABLED ]]; then vcheck PASS secure-token "Secure Token is ENABLED for ${CONSOLE_USER}"
+  elif [[ "$SECTOK" == DISABLED ]]; then vcheck WARN secure-token "Secure Token is DISABLED for ${CONSOLE_USER}. Apple: a user needs a Secure Token to be enabled to unlock FileVault. One can be granted with 'sysadminctl -secureTokenOn' using admin credentials."
+  else vcheck INFO secure-token "Data unavailable: sysadminctl did not report a Secure Token state for ${CONSOLE_USER} ($(/usr/bin/grep -v '^#' "$D3/secure-token-console-user.txt" 2>/dev/null | /usr/bin/sed -n 1p | /usr/bin/cut -c1-140))"; fi
+fi
+
+BT_F="$D3/bootstrap-token-status.txt"
+BT_SUP=$(/usr/bin/sed -nE 's/.*Bootstrap Token supported on server:[[:space:]]*([A-Za-z]+).*/\1/p' "$BT_F" 2>/dev/null | /usr/bin/head -1); BT_SUP=${(U)BT_SUP}
+BT_ESC=$(/usr/bin/sed -nE 's/.*Bootstrap Token escrowed to server:[[:space:]]*([A-Za-z]+).*/\1/p' "$BT_F" 2>/dev/null | /usr/bin/head -1); BT_ESC=${(U)BT_ESC}
+if [[ "$MDM_VENDOR" == none ]]; then vcheck SKIP bootstrap-token "this Mac is not MDM-enrolled, so there is no MDM server to hold a Bootstrap Token"
+elif [[ "$BT_SUP" == YES && "$BT_ESC" == YES ]]; then vcheck PASS bootstrap-token "Bootstrap Token is supported by the MDM server and escrowed to it"
+elif [[ "$BT_SUP" == YES ]]; then vcheck WARN bootstrap-token "the MDM server supports a Bootstrap Token, but this Mac's token is NOT escrowed to it (escrowed: ${BT_ESC:-not reported}). Check the device in the MDM console."
+elif [[ "$BT_SUP" == NO ]]; then vcheck INFO bootstrap-token "the MDM server does not support a Bootstrap Token (escrowed: ${BT_ESC:-not reported})"
+else vcheck INFO bootstrap-token "Data unavailable: 'profiles status -type bootstraptoken' gave no supported/escrowed lines ($(/usr/bin/grep -v '^#' "$BT_F" 2>/dev/null | /usr/bin/sed -n 1p | /usr/bin/cut -c1-140))"; fi
+
+FV_F="$D3/filevault-status.txt"
+FV_LINE=$(/usr/bin/grep -m1 -E '^FileVault is ' "$FV_F" 2>/dev/null)
+FV_EXTRA=$(/usr/bin/grep -m1 -E 'in progress|Deferred enablement' "$FV_F" 2>/dev/null | /usr/bin/cut -c1-140)
+FV_PAY=$(/usr/bin/grep -ciE 'com\.apple\.MCX\.FileVault2|FDERecoveryKeyEscrow' "$D3/profiles-show-all.txt" 2>/dev/null)
+case "$FV_LINE" in "FileVault is On"*) FV_STATE=on ;; "FileVault is Off"*) FV_STATE=off ;; *) FV_STATE="" ;; esac
+if [[ -z "$FV_STATE" ]]; then
+  vcheck INFO filevault-readiness "Data unavailable: 'fdesetup status' gave no 'FileVault is On/Off' line ($(/usr/bin/grep -v '^#' "$FV_F" 2>/dev/null | /usr/bin/sed -n 1p | /usr/bin/cut -c1-140))"
+elif [[ "$FV_STATE" == on ]]; then
+  vcheck PASS filevault-readiness "FileVault is On${FV_EXTRA:+ (${FV_EXTRA})}. Whether the recovery key reached the MDM cannot be read from the Mac; confirm it in the MDM console."
+elif [[ "$SECTOK" == DISABLED ]]; then
+  vcheck WARN filevault-readiness "FileVault is Off${FV_EXTRA:+ (${FV_EXTRA})}, and the console user ${CONSOLE_USER} has no Secure Token, so that user cannot be enabled for FileVault (see secure-token)."
+elif [[ "$SECTOK" == ENABLED ]]; then
+  vcheck INFO filevault-readiness "FileVault is Off${FV_EXTRA:+ (${FV_EXTRA})}. The console user ${CONSOLE_USER} has a Secure Token; Bootstrap Token escrowed: ${BT_ESC:-not reported}; FileVault payload text found in the installed profiles: $( (( FV_PAY > 0 )) && print yes || print no ). Whether an MDM FileVault policy is assigned is shown in the MDM console."
+else
+  vcheck INFO filevault-readiness "FileVault is Off${FV_EXTRA:+ (${FV_EXTRA})}. Data unavailable: the console user's Secure Token state could not be read."
+fi
+
+IA_APP="/Library/Intune/Microsoft Intune Agent.app"
+IA_PRESENT=0; [[ -d "$IA_APP" ]] && IA_PRESENT=1
+IA_PID=$(/usr/bin/grep -m1 -E '^[0-9]+ ' "$D3/intune-agent-process.txt" 2>/dev/null | /usr/bin/cut -d' ' -f1)
+IA_LOGS=(/Library/Logs/Microsoft/Intune/*(N.om[1]))
+IA_LOGTXT="no log files in /Library/Logs/Microsoft/Intune"
+(( ${#IA_LOGS} )) && IA_LOGTXT="newest log ${IA_LOGS[1]:t} was written $(/bin/date -u -r "$(/usr/bin/stat -f %m "${IA_LOGS[1]}")" '+%m-%d-%Y %H:%M:%S UTC')"
+if [[ "$MDM_VENDOR" != intune ]]; then
+  if (( IA_PRESENT )); then vcheck INFO intune-agent "this Mac's MDM is ${MDM_LABEL}, but the Intune Management Agent app is installed on this Mac${IA_PID:+ (IntuneMdmDaemon running, pid ${IA_PID})}"
+  else vcheck SKIP intune-agent "MDM: ${MDM_LABEL}. The Intune Management Agent is only expected on Intune-managed Macs"; fi
+elif (( IA_PRESENT )) && [[ -n "$IA_PID" ]]; then vcheck PASS intune-agent "the Intune Management Agent is installed and IntuneMdmDaemon is running (pid ${IA_PID}); ${IA_LOGTXT}"
+elif (( IA_PRESENT )); then vcheck WARN intune-agent "the Intune Management Agent app is installed but IntuneMdmDaemon is NOT running; ${IA_LOGTXT}"
+else vcheck INFO intune-agent "the Intune Management Agent app is not installed. Microsoft installs it when Intune assigns shell scripts or apps, so its absence alone is not a failure."; fi
 
 # --- on-device state
 PSSO_CFG=0; psso_configured && PSSO_CFG=1
