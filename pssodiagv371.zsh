@@ -1,5 +1,5 @@
 #!/bin/zsh
-# pssodiagv364.zsh v3.6.4
+# pssodiagv371.zsh v3.7.1
 # Options:
 #   -y, --yes               skip the confirmation prompt
 #   -n, --dry-run           print the plan and exit; collect nothing
@@ -21,7 +21,7 @@
 #       --open-fda-settings open System Settings > Full Disk Access, print the steps, exit
 #   -h, --help
 
-SCRIPT_VERSION="3.6.4"
+SCRIPT_VERSION="3.7.1"
 SCRIPT_PATH=${0:A}
 SCRIPT_DIR=${SCRIPT_PATH:h}
 export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -458,13 +458,18 @@ lc() { /usr/bin/tr '[:upper:]' '[:lower:]'; }
 
 # prints the "username" section of QUICK-FINDINGS.  Needs: S (app-sso state file), PL (psso log), D2 (02 dir)
 username_findings() {
-  local login_un upns u1 l_dom u_dom l_loc u_loc a b n_bur n_vp n_hubun n_any_at ustr
+  local n_1004 login_un upns u1 l_dom u_dom l_loc u_loc a b n_bur n_vp n_hubun n_any_at ustr
   print "[local macOS account]"
   /usr/bin/grep -vE '^#' "$D2/local-account-dscl.txt" 2>/dev/null | /usr/bin/sed 's/^/    /'
   print ""
   print "[user strings seen by macOS PSSO components in the log window] (exact, as logged; count / source / string / syntax)"
   ustr="$STAGE/user-strings.txt"
   { extract_user_strings "$PL"; extract_user_strings "$HH"; } > "$ustr" 2>/dev/null
+  n_1004=$(/usr/bin/grep -c '^AppSSO -1004 config error' "$ustr" 2>/dev/null)
+  if ! psso_configured && (( ${n_1004:-0} > 0 )); then   # no Platform SSO here: "no device/user configuration" (-1004) is the expected answer
+    /usr/bin/grep -v '^AppSSO -1004 config error' "$ustr" > "$ustr.f" 2>/dev/null; /bin/mv "$ustr.f" "$ustr"
+    print "    (${n_1004} AppSSO -1004 'no device/user configuration' line(s) hidden: expected on a Mac with no Platform SSO configuration, for example one that uses only the Kerberos extension)"
+  fi
   /usr/bin/sort "$ustr" | /usr/bin/uniq -c | /usr/bin/sort -rn | while read -r cnt rest; do
     if [[ -z "${rest#*|}" ]]; then
       print -r -- "    ${cnt}x  ${rest%%|*}: <empty string>"
@@ -2097,8 +2102,72 @@ kerberos_url_test() {   # one --kerberos-url: curl --negotiate as the logged-in 
   fi
 }
 
+kerberos_discovery_hints() {   # <realm>: read-only, anonymous lookups that suggest what the realm/Hosts values should be. Hints only: never changes a result.
+  local r="$1" ev="$D6/kerberos-discovery-${1}.txt" lc_r srv dcs h n=0 ok=0 bad="" sd up cand="" cx ldap ctx adom dnsn hosts_txt skew off p ads="" ads_one="" sdl=""
+  lc_r=$(print -r -- "$r" | /usr/bin/tr '[:upper:]' '[:lower:]')
+  srv=$("$DIGBIN" +short +time=3 +tries=1 SRV "_kerberos._tcp.${r}" 2>/dev/null | /usr/bin/head -8)
+  dcs=$(print -r -- "$srv" | /usr/bin/awk 'NF >= 4 { sub(/\.$/, "", $4); print $4 }' | /usr/bin/sort -u)
+  sdl=$(/usr/sbin/scutil --dns 2>/dev/null | /usr/bin/awk '/search domain\[/ { print $NF }' | /usr/bin/sort -u | /usr/bin/head -6)
+  ads=$(/usr/sbin/dsconfigad -show 2>/dev/null | /usr/bin/grep -E 'Active Directory (Domain|Forest)' | /usr/bin/sed -E 's/ +/ /g')
+  { print "# Kerberos discovery hints for ${r} (hints only; read-only, no credentials)"
+    print "# DNS search domains (scutil --dns):"; print -r -- "${sdl:-<none>}"
+    print "# dsconfigad -show (Active Directory Domain / Forest lines only):"; print -r -- "${ads:-<Mac is not bound to AD, or dsconfigad gave no answer>}"
+    print "# domain controllers from SRV _kerberos._tcp.${r}:"; print -r -- "${dcs:-<none>}"
+  } > "$ev"
+  # a different DNS domain that does answer for Kerberos (useful when the configured realm answers nothing)
+  for sd in ${(f)sdl}; do
+    [[ "$sd" == "$lc_r" ]] && continue
+    up=$(print -r -- "$sd" | /usr/bin/tr '[:lower:]' '[:upper:]')
+    [[ -n "$("$DIGBIN" +short +time=2 +tries=1 SRV "_kerberos._tcp.${up}" 2>/dev/null | /usr/bin/head -1)" ]] && cand+="${up} "
+  done
+  [[ -n "$cand" ]] && print "# search domains that answer for Kerberos: ${cand}" >> "$ev"
+  # every domain controller, not just the first
+  for h in ${(f)dcs}; do
+    n=$(( n + 1 ))
+    if "$NCBIN" -z -G 3 "$h" 88 >/dev/null 2>&1; then ok=$(( ok + 1 )); else bad+="${h} "; fi
+  done
+  if (( n > 1 )); then
+    if [[ -z "$bad" ]]; then vcheck PASS "kerberos-dc-all:${r}" "all ${n} domain controllers listed in DNS for ${r} accept connections on TCP 88"
+    else vcheck WARN "kerberos-dc-all:${r}" "${ok} of ${n} domain controllers listed in DNS for ${r} accept TCP 88; no answer from: ${bad% }. Clients try the others, so this is a lead (a firewall rule or a retired server still in DNS), not an outage."; fi
+  fi
+  h=$(print -r -- "$dcs" | /usr/bin/head -1)
+  adom=""
+  if [[ -n "$h" ]]; then
+    # the domain controller's root entry: usually readable without credentials, but many sites refuse it (that is not a fault)
+    ldap=$(run_timeout 10 /usr/bin/ldapsearch -x -LLL -H "ldap://${h}" -s base -b "" -o nettimeout=5 -l 5 defaultNamingContext dnsHostName 2>&1)
+    { print "# ldapsearch (anonymous, root entry) against ${h}:"; print -r -- "$ldap"; } >> "$ev"
+    ctx=$(print -r -- "$ldap" | /usr/bin/sed -nE 's/^defaultNamingContext: *//p' | /usr/bin/head -1)
+    dnsn=$(print -r -- "$ldap" | /usr/bin/sed -nE 's/^dnsHostName: *//p' | /usr/bin/head -1)
+    if [[ -n "$ctx" ]]; then
+      adom=$(print -r -- "$ctx" | /usr/bin/sed -E 's/[Dd][Cc]=//g; s/,/./g' | /usr/bin/tr '[:upper:]' '[:lower:]')
+      if [[ "$adom" == "$lc_r" ]]; then vcheck INFO "kerberos-discovery-domain:${r}" "the domain controller ${dnsn:-$h} reports its AD domain as ${adom}, which matches the configured realm (${r}) once upper-cased"
+      else vcheck INFO "kerberos-discovery-domain:${r}" "the domain controller ${dnsn:-$h} reports its AD domain as ${adom}, but the configured realm is ${r}. They can legitimately differ; ask the AD admin which realm users' principal names carry."; fi
+    else
+      vcheck INFO "kerberos-discovery-domain:${r}" "the domain controller ${h} did not return its root entry to an anonymous query (many sites refuse it, so this is not a fault); the realm could not be cross-checked this way"
+    fi
+    # Kerberos is sensitive to clock difference; most controllers answer NTP
+    skew=$(run_timeout 10 /usr/bin/sntp "$h" 2>/dev/null | /usr/bin/awk 'NF >= 3 && $1 ~ /^[+-][0-9.]+$/ { print $1; exit }')
+    print "# sntp ${h}: ${skew:-no answer}" >> "$ev"
+    if [[ -n "$skew" ]]; then
+      off=$(print -r -- "$skew" | /usr/bin/awk '{ v = $1 + 0; if (v < 0) v = -v; printf "%d", v }')
+      if (( off > 300 )); then vcheck WARN "kerberos-dc-clock:${r}" "this Mac's clock differs from ${h} by ${skew} s; Active Directory's default Kerberos tolerance is 5 minutes (confirm with the AD admin), so tickets can be refused"
+      else vcheck INFO "kerberos-dc-clock:${r}" "this Mac's clock differs from ${h} by ${skew} s"; fi
+    else
+      vcheck INFO "kerberos-dc-clock:${r}" "${h} did not answer an NTP query (many controllers restrict it), so the clock was not compared with it"
+    fi
+  fi
+  # one summary line to read against the profile; no verdict on Hosts, because Apple's pages give no format rule
+  hosts_txt=""
+  while IFS= read -r p; do
+    [[ -z "$p" ]] && continue
+    [[ "$(flat_val "$p" Realm)" == "$r" ]] && hosts_txt+="$(flat_list "$p" Hosts | /usr/bin/tr '\n' ' ')"
+  done <<< "$(sso_prefixes)"
+  ads_one=$(print -r -- "$ads" | /usr/bin/tr '\n' ' ')
+  vcheck INFO "kerberos-discovery:${r}" "profile: Realm ${r}, Hosts ${hosts_txt:-none}; the Mac's DNS search domains: $(print -r -- "$sdl" | /usr/bin/tr '\n' ' '); AD domain via LDAP: ${adom:-not read}; AD binding (dsconfigad): ${ads_one:-none}; other search domains that answer for Kerberos: ${cand:-none}. These are hints for the AD admin to confirm, not verdicts."
+}
+
 check_kerberos() {   # gated: only when a Kerberos extension payload, a Kerberos status in the PSSO state, or --kerberos-url is present
-  local ri ri_login ri_pw ri_site ri_net tgp tgr tgi tge p ext realm hosts nh state_rows has_state=0 has_payload=0 row r imp fail exch tg line realms="" dup r2 srv h cloud=KERBEROS.MICROSOFTONLINE.COM all_hosts idx=0 u
+  local star nsso ri ri_login ri_pw ri_site ri_net tgp tgr tgi tge p ext realm hosts nh state_rows has_state=0 has_payload=0 row r imp fail exch tg line realms="" dup r2 srv h cloud=KERBEROS.MICROSOFTONLINE.COM all_hosts idx=0 u
   /usr/bin/grep -q '"kerberosStatus"' "$S_STATE" 2>/dev/null && has_state=1
   while IFS= read -r p; do
     [[ -z "$p" ]] && continue
@@ -2106,6 +2175,17 @@ check_kerberos() {   # gated: only when a Kerberos extension payload, a Kerberos
     if [[ "$ext" == *KerberosExtension* || -n "$(flat_val "$p" Realm)" ]]; then
       has_payload=1; realm=$(flat_val "$p" Realm); nh=$(flat_list "$p" Hosts | /usr/bin/grep -c .)
       vcheck INFO kerberos-extension-config "Kerberos extension payload: Realm ${realm:-not set}, ${nh} host(s) listed"
+      star=$(flat_list "$p" Hosts | /usr/bin/grep -E '^[[:space:]]*\*' | /usr/bin/tr '\n' ' ')
+      if [[ -n "$star" ]]; then
+        vcheck WARN kerberos-hosts-format "Hosts entry starting with '*' (${star% }). Apple's pages give no format rule for Hosts; in the script author's testing a '*.' prefix never let the Mac retrieve a TGT, while a leading '.' (for example .lab.example.com) did. Confirm with the AD admin which names the realm uses and test the leading-dot form."
+      fi
+      nsso=$(sso_prefixes | /usr/bin/grep -c .)
+      if [[ "$(flat_val "$p" ExtensionData.isDefaultRealm)" == true ]] && (( nsso > 1 )); then
+        vcheck INFO kerberos-default-realm "ExtensionData.isDefaultRealm is true and this Mac has ${nsso} Extensible SSO payloads. With a second SSO extension (for example Microsoft's), the script author's testing found it better to leave isDefaultRealm out and let macOS choose the default realm from the first extension that signs in."
+      fi
+      if [[ "$(flat_val "$p" ExtensionData.usePlatformSSOTGT)" == true ]] && ! psso_configured; then
+        vcheck INFO kerberos-psso-tgt "ExtensionData.usePlatformSSOTGT is true, but this Mac has no Platform SSO configuration, so there is no Platform SSO ticket for the Kerberos extension to reuse; the setting has no effect here. Set it to false unless Platform SSO is being rolled out for this realm."
+      fi
       [[ -n "$realm" ]] && realms+="${realm}"$'\n'
     fi
   done <<< "$(sso_prefixes)"
@@ -2170,6 +2250,7 @@ check_kerberos() {   # gated: only when a Kerberos extension payload, a Kerberos
         if "$NCBIN" -z -G 3 "$h" 88 >/dev/null 2>&1; then vcheck PASS "kerberos-dc:${r}" "a domain controller for ${r} (${h}) accepts connections on TCP 88"
         else vcheck WARN "kerberos-dc:${r}" "a domain controller for ${r} (${h}) did not accept a connection on TCP 88 within 3 seconds - without it new tickets cannot be issued and Kerberos sites return 401"; fi
       fi
+      kerberos_discovery_hints "$r"
     done <<< "$realms"
   fi
   for u in "${KERBEROS_URLS[@]}"; do idx=$(( idx + 1 )); kerberos_url_test "$u" "$idx"; done
@@ -3706,8 +3787,8 @@ capture_user "$D6/app-sso-platform-messages.txt" app-sso platform -m
 if [[ -f "$D6/app-sso-platform-messages.txt" ]]; then
   /usr/bin/sed -E 's/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/[REDACTED-JWT]/g' "$D6/app-sso-platform-messages.txt" > "$D6/app-sso-platform-messages.red" && /bin/mv "$D6/app-sso-platform-messages.red" "$D6/app-sso-platform-messages.txt"
 fi
-capture "$D6/sso-crash-reports.txt" /bin/zsh -c "/bin/ls -lt /Library/Logs/DiagnosticReports '${USER_HOME:-/nonexistent}/Library/Logs/DiagnosticReports' 2>/dev/null | /usr/bin/grep -iE 'sso|appsso|platformsso'"
-NCRASH=$(/usr/bin/grep -v '^#' "$D6/sso-crash-reports.txt" 2>/dev/null | /usr/bin/grep -ciE 'sso')
+capture "$D6/sso-crash-reports.txt" /bin/zsh -c "/bin/ls -lt /Library/Logs/DiagnosticReports '${USER_HOME:-/nonexistent}/Library/Logs/DiagnosticReports' 2>/dev/null | /usr/bin/awk 'NF >= 9 { n=\$0; for (i = 0; i < 8; i++) sub(/^[^ ]+ +/, \"\", n); if (n ~ /SSO|app-sso/) print }'"
+NCRASH=$(/usr/bin/grep -vc '^#' "$D6/sso-crash-reports.txt" 2>/dev/null)
 if (( ${NCRASH:-0} > 0 )); then vcheck WARN sso-crash-reports "${NCRASH} SSO/AppSSO diagnostic report(s) exist (see 06-validation/sso-crash-reports.txt)"
 else vcheck PASS sso-crash-reports "no SSO/AppSSO crash or diagnostic reports found"; fi
 PX=$(/usr/bin/grep -E 'HTTPEnable|HTTPSEnable|ProxyAutoConfigEnable' "$D6/scutil-proxy.txt" 2>/dev/null | /usr/bin/tr -s ' \n' ' ')
