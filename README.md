@@ -1,6 +1,6 @@
 # pssodiag: a Platform SSO diagnostic tool for macOS
 
-`pssodiagv371.zsh` is a single-file zsh script that answers one question on a Mac:
+`pssodiagv372.zsh` is a single-file zsh script that answers one question on a Mac:
 
 > **Did Apple Platform SSO (PSSO) registration succeed, and is it working the way it was designed to?**
 
@@ -10,7 +10,7 @@ It was built for troubleshooting PSSO with **Microsoft Entra ID (the Intune Comp
 
 A companion troubleshooting guide, built around this script, is on the [After Six Computers blog](https://aftersixcomputers.com/how-to-troubleshoot-apple-platform-sso/).
 
-The current version is **3.7.1**. The version is in the script's file name and on the second line of the script.
+The current version is **3.7.2**. The version is in the script's file name and on the second line of the script.
 
 While it runs, the terminal shows only the step being run: one heading per section (`== 02 PSSO state ...`), any problem, and the Redirect URL tests (each URL with its result; the lines for URLs not in the payload and for URLs that are included are only in the evidence file). The files collected, each check's status and name, and every explanation are not printed; they are in `collector.log`, `06-validation` and the findings file inside the zip, and the finish prints the result and the checks that need attention.
 
